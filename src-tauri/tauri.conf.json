@@ -1,0 +1,64 @@
+{
+  "productName": "SkillBox",
+  "version": "1.2.0",
+  "identifier": "local.skillbox.manager",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeDevCommand": "npm run dev"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "SkillBox",
+        "width": 1210,
+        "height": 815,
+        "minWidth": 880,
+        "minHeight": 610,
+        "center": true,
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      "capabilities": [
+        {
+          "identifier": "shell",
+          "windows": [
+            "main",
+            "quick"
+          ],
+          "permissions": [
+            "core:default"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "windows": {
+      "nsis": {
+        "languages": [
+          "SimpChinese"
+        ],
+        "installMode": "currentUser"
+      }
+    },
+    "license": "GPL-3.0-only",
+    "resources": {
+      "THIRD_PARTY.txt": "THIRD_PARTY.txt",
+      "../LICENSE": "LICENSE.txt",
+      "../使用说明.md": "使用说明.md"
+    }
+  }
+}

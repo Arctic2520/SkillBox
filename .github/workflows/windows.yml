@@ -1,0 +1,38 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: TypeScript and library tests
+        run: npm test
+      - name: Browser tests with fixture data
+        run: npm run test:ui
+      - name: Build the frontend
+        run: npm run build
+      - name: Rust formatting and tests
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --release --features custom-protocol
+      - name: Build Windows installer
+        run: npm run tauri -- build --ci --bundles nsis

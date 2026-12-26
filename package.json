@@ -1,0 +1,35 @@
+{
+  "name": "skillbox",
+  "version": "1.2.0",
+  "description": "Windows desktop manager for local agent skills",
+  "scripts": {
+    "test": "tsc --noEmit && node --test tests/unit.test.mjs",
+    "build": "vite build",
+    "dev": "vite",
+    "tauri": "tauri",
+    "test:ui": "node tests/ui.mjs",
+    "demo": "node scripts/demo.mjs"
+  },
+  "keywords": [],
+  "author": "Arctic2520",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "diff": "^9.0.0",
+    "lucide-react": "^1.93.0",
+    "pinyin-pro": "^3.29.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "devDependencies": {
+    "@types/diff": "^7.0.2",
+    "playwright-core": "^1.66.0"
+  }
+}

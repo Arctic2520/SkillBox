@@ -1,0 +1,549 @@
+/* SkillBox 1.2 · Discovery, review and bundles */
+:root {
+  --mild: color-mix(in srgb, var(--accent) 5%, var(--card));
+  --caution: #995811;
+  --surface: color-mix(in srgb, var(--border) 60%, transparent);
+}
+:root[data-theme="dark"] {
+  --caution: #ffd279;
+}
+.muted,
+.stat-info {
+  color: var(--sub);
+  font-size: 13px;
+}
+.danger,
+.broken {
+  color: var(--red);
+}
+.search-info,
+.risk,
+.shortcuts h3,
+.link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.search-info,
+.risk {
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.search-info {
+  margin-top: 14px;
+  color: var(--sub);
+}
+.risk {
+  color: var(--caution);
+  margin: 5px 0;
+}
+.link {
+  color: var(--accent);
+  font-size: 12px;
+}
+.link svg {
+  width: 14px;
+}
+.shortcuts {
+  margin-top: 18px;
+}
+.shortcuts h3 {
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 500;
+  margin: 0;
+}
+.shortcut-grid {
+  margin-top: 9px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.shortcut {
+  text-align: left;
+  gap: 10px;
+  justify-content: flex-start;
+  min-width: 0;
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  height: 70px;
+}
+.shortcut:hover,
+.combo-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--border));
+}
+.shortcut:hover {
+  transform: translateY(-1px);
+}
+.shortcut .glyph {
+  width: 35px;
+  height: 35px;
+  border-radius: 10px;
+}
+.shortcut .glyph svg {
+  width: 19px;
+  height: 19px;
+}
+.shortcut > div {
+  min-width: 0;
+  flex: 1;
+}
+.shortcut b,
+.shortcut small,
+.rank b,
+.picker small,
+.combo-card h3,
+.selected-list b,
+.pair b,
+.quick b,
+.ranking b,
+.change-list b {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.shortcut b {
+  font-size: 13px;
+}
+.shortcut small {
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+.shortcut > svg {
+  color: var(--dim);
+  width: 15px;
+}
+.shortcut:hover > svg {
+  color: var(--accent);
+}
+.first-combo {
+  padding: 33px;
+  display: flex;
+  align-items: flex-start;
+  gap: 22px;
+  background: linear-gradient(120deg, var(--mild), var(--card));
+}
+.first-combo > span {
+  padding: 12px;
+  background: var(--tint);
+  border-radius: 17px;
+  color: var(--accent);
+  display: flex;
+}
+.first-combo h3,
+.combo-card h3,
+.box > .row h3 {
+  margin: 0;
+}
+.bundle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 15px;
+  margin-top: 17px;
+}
+.combo-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.box.combo-card {
+  margin: 0;
+  padding: 17px 20px 21px;
+}
+.combo-card > .line {
+  margin: 0 0 14px;
+  gap: 7px;
+}
+.combo-card > .row {
+  margin-top: auto;
+  justify-content: flex-end;
+}
+.pills {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.pills > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  padding: 3px 7px 3px 4px;
+  border-radius: 7px;
+  background: var(--light);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pills .glyph {
+  width: 23px;
+  height: 23px;
+  border-radius: 6px;
+}
+.pills svg {
+  width: 15px;
+}
+.cmd-line,
+.inspected {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 12px;
+  color: var(--sub);
+  background: var(--light);
+  font:
+    13px/1.7 Consolas,
+    "Microsoft YaHei UI",
+    monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 152px;
+  overflow: auto;
+}
+.inspected {
+  max-height: 61vh;
+}
+.pair {
+  gap: 10px;
+}
+.pair > span:not(.glyph),
+.pair > svg:last-child {
+  color: var(--accent);
+  font-size: 13px;
+}
+.dialog.expanded {
+  width: min(780px, 91vw);
+  max-height: 93vh;
+  padding: 22px 26px;
+}
+.dialog.expanded footer {
+  margin-top: 18px;
+}
+.expanded h4,
+.filepath {
+  margin: 10px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.combo-edit,
+.stats-grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: 1fr 1fr;
+}
+.combo-edit section {
+  min-width: 0;
+}
+.picker {
+  height: clamp(110px, 25vh, 300px);
+  overflow: auto;
+  margin-top: 6px;
+}
+.picker .rank {
+  gap: 9px;
+  padding: 8px 6px;
+}
+.picker .rank > span:not(.glyph) {
+  min-width: 0;
+}
+.picker .rank .glyph {
+  width: 33px;
+  height: 33px;
+}
+.picker small {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.selected-list {
+  height: calc(clamp(110px, 25vh, 300px) + 45px);
+  border: 1px dashed var(--border);
+  background: var(--light);
+  border-radius: 10px;
+  padding: 8px;
+}
+.selected-list .row {
+  gap: 5px;
+  padding: 4px 0 4px 6px;
+}
+.selected-list b,
+.picker b {
+  font-size: 13px;
+}
+.selected-list p,
+.picker p {
+  font-size: 13px;
+  margin: 10px;
+}
+.selected-list .plain {
+  min-width: 25px;
+  width: 25px;
+}
+.selected-list .plain:hover {
+  background: var(--card);
+}
+.stat-top select {
+  width: auto;
+  min-width: 115px;
+}
+.stats-box .chart {
+  gap: 4px;
+}
+.stats-box .metrics > div {
+  border-right: 1px solid var(--border);
+  padding: 0 16px;
+}
+.stats-box .metrics > div:first-child {
+  padding-left: 0;
+}
+.stats-box .metrics > div:last-child {
+  border: 0;
+}
+.stats-box .metrics > div:first-child h1 {
+  color: var(--accent);
+}
+.stats-box .line {
+  margin: 10px 0;
+}
+.stats-box .line h3 {
+  margin: 0;
+}
+.stat-info {
+  margin: 0 0 14px;
+}
+summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--sub);
+}
+summary:hover {
+  color: var(--accent);
+}
+.stats-grid {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 15px;
+  align-items: start;
+}
+.stats-grid > .box {
+  margin-top: 5px;
+  min-width: 0;
+}
+.stats-grid .heat {
+  grid-template-rows: repeat(7, 17px);
+}
+.ranking .rank {
+  gap: 10px;
+  font-size: 13px;
+  padding: 8px 6px;
+}
+.ranking strong {
+  color: var(--accent);
+}
+.stats-grid .section-title {
+  margin-top: 20px;
+}
+.review-list {
+  max-height: clamp(180px, 44vh, 520px);
+  overflow: auto;
+  margin: 12px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+}
+.review-list > section {
+  padding: 14px 17px;
+  border-bottom: 1px solid var(--border);
+}
+.review-list > section:last-child {
+  border: 0;
+}
+.review-list .row {
+  margin: 0;
+}
+.review-list .row b {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.review-list .row small {
+  white-space: nowrap;
+}
+.review-list label {
+  cursor: pointer;
+}
+.review-list p {
+  font-size: 13px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.review-list details {
+  margin-top: 8px;
+}
+.review-list details small {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+.review-list .refused {
+  background: var(--light);
+}
+.review-list .read-file {
+  max-width: 100%;
+  display: flex;
+  justify-content: start;
+  font:
+    13px/1.6 Consolas,
+    "Microsoft YaHei UI",
+    monospace;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  padding: 3px 2px;
+}
+.review-list .read-file:hover {
+  background: var(--tint);
+}
+.review-list .read-file svg {
+  height: 14px;
+  width: 14px;
+}
+.confirm-read {
+  background: var(--tint);
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+.change-list {
+  max-height: 25vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px;
+}
+.change-list button {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.change-list button:hover {
+  background: var(--light);
+}
+.change-list .selected {
+  background: var(--tint);
+  color: var(--accent);
+}
+.change-list span {
+  font-size: 12px;
+  color: var(--sub);
+}
+.change-list svg {
+  color: var(--caution);
+  margin-left: auto;
+}
+.drawer .hint {
+  flex-wrap: nowrap;
+}
+.drawer .hint > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 47%, transparent);
+}
+.search input:focus-visible,
+.quick input:focus-visible {
+  outline: 0;
+}
+@media (max-width: 1100px) {
+  .shortcut {
+    gap: 7px;
+    padding: 10px;
+  }
+  .shortcut > svg {
+    display: none;
+  }
+  .stat-top select {
+    min-width: 0;
+  }
+  .stats-grid > .box {
+    padding: 18px;
+  }
+  .stats-grid .heat {
+    grid-template-rows: repeat(7, 13px);
+  }
+}
+@media (max-width: 970px) {
+  .shortcut-grid {
+    gap: 8px;
+  }
+  .shortcut {
+    padding: 8px;
+    height: 62px;
+  }
+  .shortcut .glyph {
+    width: 28px;
+    height: 30px;
+  }
+  .shortcut .glyph svg {
+    width: 16px;
+    height: 16px;
+  }
+  .stat-top {
+    gap: 5px;
+  }
+  .stat-top h2 {
+    font-size: 21px;
+  }
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+  .stats-grid .heat {
+    grid-template-rows: repeat(7, 20px);
+  }
+  .metrics small {
+    font-size: 12px;
+  }
+  .combo-edit {
+    gap: 12px;
+  }
+}
+@media (max-height: 680px) {
+  aside .brand {
+    height: 57px;
+    min-height: 57px;
+  }
+  aside button {
+    min-height: 34px;
+  }
+  aside label {
+    margin: 10px 0 7px;
+  }
+  .content {
+    padding-top: 14px;
+  }
+  .shortcuts {
+    margin-top: 14px;
+  }
+  .dialog.expanded {
+    padding: 17px 21px;
+  }
+  .dialog.expanded > label {
+    margin: 10px 0;
+  }
+  .review-list {
+    max-height: 36vh;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
