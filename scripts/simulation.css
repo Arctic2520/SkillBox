@@ -1,0 +1,117 @@
+.sim-stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #18294b4a;
+  backdrop-filter: blur(10px);
+  z-index: 52;
+}
+.sim-stage > .quick {
+  height: min(484px, 90vh);
+  width: min(614px, 95vw);
+  border-radius: 21px;
+  overflow: hidden;
+  background: var(--panel);
+  box-shadow: 0 22px 60px #10245d42;
+}
+.sim-stage.narrow {
+  inset: 76px 18px auto auto;
+  display: block;
+  background: none;
+  backdrop-filter: none;
+}
+.sim-stage.narrow > .quick {
+  width: 412px;
+  height: min(560px, 82vh);
+  background: var(--panel);
+}
+.sim-stage.narrow .target-title b {
+  max-width: 128px;
+}
+.sim-stage.narrow .destination .destinations {
+  right: -60px;
+}
+.sim-stage.narrow .copy-hint,
+.sim-stage.narrow .chosen > svg {
+  display: none;
+}
+.sim-stage .drag-handle {
+  cursor: default;
+}
+.sim-chat {
+  position: fixed;
+  left: calc(50% + 100px);
+  transform: translateX(-50%);
+  bottom: 78px;
+  width: min(580px, 70vw);
+  padding: 11px 17px 14px;
+  border-radius: 23px;
+  z-index: 42;
+  border: 1px solid var(--rim, var(--border));
+  box-shadow:
+    0 15px 65px -8px #12296243,
+    0 3px 8px #25337514;
+  backdrop-filter: blur(30px);
+  background: var(--panel);
+}
+.sim-chat.with-panel {
+  left: calc(50% - 116px);
+  width: min(528px, calc(100vw - 680px));
+}
+.sim-chat > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 1px 0 9px;
+  font-size: 13px;
+}
+.sim-chat > div > svg {
+  width: 17px;
+  color: var(--accent);
+}
+.sim-chat span {
+  color: var(--sub);
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.sim-chat button {
+  width: 28px;
+  height: 28px;
+  color: var(--sub);
+}
+.sim-chat button:hover {
+  background: var(--light);
+  color: var(--accent);
+}
+.sim-chat textarea {
+  border-radius: 14px;
+  resize: none;
+  display: block;
+  height: 75px;
+  color: var(--text);
+  font-size: 14px;
+}
+@media (max-width: 1000px) {
+  .sim-chat.with-panel {
+    left: 15px;
+    transform: none;
+    width: calc(100vw - 475px);
+  }
+}
+
+body:has(.sim-stage, .sim-chat) .shell .route-result {
+  display: none;
+}
+.sim-stage.narrow .q-label small {
+  font-weight: 400;
+}
+.sim-stage.narrow .palette-top {
+  gap: 6px;
+}
+.sim-stage.narrow .palette code {
+  font-size: 11.5px;
+}

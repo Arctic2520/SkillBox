@@ -1,4 +1,4 @@
-SkillBox 1.2.0 · Third-party software notices
+SkillBox 1.3.0 · Third-party software notices
 Microsoft.Web.WebView2 1.0.3800.47 / WebView2Loader.dll
 https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47
 LICENSE.txt

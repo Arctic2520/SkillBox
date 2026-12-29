@@ -65,10 +65,28 @@ try {
   await loc(".shortcut").first().waitFor();
   await page.mouse.move(2, 2);
   await shot("library");
+  const status = loc(".controls select").nth(1);
+  await status.selectOption({ label: "可插入" });
+  assert.equal(await loc("article[data-direct=false]").count(), 0);
+  await status.selectOption({ label: "全部状态" });
   await fits(".content");
+  await loc(".target-key").click();
+  await loc(".dest-rows button").nth(1).waitFor();
+  await shot("targets");
+  await loc(".dest-rows button").nth(1).click();
+  assert((await loc(".target-key").innerText()).includes("整理调研记录"));
+  await loc(".launcher").click();
+  assert.equal((await last("launcher")).stamp, "talk-2");
   await page.keyboard.press("Control+k");
   const search = loc("header input");
   assert(await search.evaluate((el) => document.activeElement === el));
+  await search.fill("简报");
+  await search.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  assert.equal(
+    await last("route"),
+    undefined,
+    "IME confirmation must not route",
+  );
   await search.fill("cghc");
   assert.equal(await loc("article").count(), 1);
   await search.press("Enter");
@@ -77,6 +95,48 @@ try {
       (x) => x.op === "route" && x.id === "插件·editor/draft-audit",
     ),
   );
+  assert.equal((await last("route")).stamp, "talk-2");
+  assert.equal((await last("route")).command, "$draft-audit ");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForFunction(() =>
+    document.querySelector(".target-key").innerText.includes("产品周报"),
+  );
+  await search.press("Enter");
+  assert.equal((await last("route")).stamp, "talk-1");
+  const beforeCopy = await page.evaluate(
+    () => window.invocations.filter((x) => x.op === "route").length,
+  );
+  await search.press("Control+Enter");
+  assert.equal((await last("copy")).value, "$draft-audit ");
+  assert.equal(
+    await page.evaluate(
+      () => window.invocations.filter((x) => x.op === "route").length,
+    ),
+    beforeCopy,
+  );
+  await page.evaluate(() => {
+    window.demoWindows.rev = "m2";
+    window.demoWindows.selected = "talk-2";
+  });
+  await search.press("Enter");
+  await loc(".route-result.fallback").waitFor();
+  assert.equal((await last("route")).rev, "m1");
+  assert.equal(
+    await page.evaluate(
+      () => window.invocations.filter((x) => x.op === "route").length,
+    ),
+    beforeCopy + 1,
+    "never retry stale commands",
+  );
+  await loc(".rescue").click();
+  assert.equal((await last("copy")).value, "$draft-audit ");
+  await search.fill("Codex");
+  await search.press("ArrowDown");
+  assert.equal(
+    await loc('article[data-match="true"]').getAttribute("id"),
+    "match-1",
+  );
+  await search.press("ArrowUp");
   await esc();
   await search.fill("dupe-demo");
   await loc("article").first().click();
@@ -85,6 +145,13 @@ try {
   await esc();
   await esc();
   await loc('article [title="编辑资料"]').first().click();
+  assert(
+    await loc(".drawer").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + 130, r.top + 39));
+    }),
+    "drawer header must sit above the window picker",
+  );
   await loc(".drawer input").first().fill("新简报");
   accept = false;
   await esc();
@@ -231,10 +298,47 @@ try {
   await txt("已暂停读取使用记录").waitFor();
   assert(await last("clear_usage"));
   console.log("✓ compact window, dark mode, filters and cache");
-  await page.setViewportSize({ width: 575, height: 406 });
+  await page.setViewportSize({ width: 614, height: 484 });
   await page.goto(url + "?quick");
-  await loc(".quick button").first().waitFor();
+  await loc(".quick section button").first().waitFor();
   await shot("quick");
+  await loc(".quick input").dispatchEvent("keydown", {
+    key: "Enter",
+    isComposing: true,
+  });
+  assert.equal(await last("route"), undefined);
+  await loc(".quick input").press("Control+2");
+  assert.equal(await loc(".quick section button").count(), 2);
+  await loc(".quick input").press("Control+4");
+  assert.equal(await loc(".quick section button").count(), 2);
+  await loc(".quick input").press("Control+1");
+  await loc(".quick .dock").click();
+  await loc(".quick.docked").waitFor();
+  await page.setViewportSize({ width: 410, height: 552 });
+  await fits(".quick");
+  await fits(".palette-top");
+  await shot("dock");
+  await loc(".quick .target-key").click();
+  const dropBounds = await loc(".destinations").boundingBox();
+  assert(dropBounds.x >= 0 && dropBounds.x + dropBounds.width <= 410);
+  await esc();
+  await page.evaluate(() => {
+    window.demoWindows = {
+      ...window.demoWindows,
+      items: [{ stamp: "new", title: "另一个窗口", slot: 2 }],
+      rev: "d1/2",
+      selected: "new",
+    };
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.waitForFunction(() =>
+    document.querySelector(".target-key").innerText.includes("另一个窗口"),
+  );
+  await loc(".quick section button").first().click();
+  assert.equal((await last("route")).stamp, "new");
+  await loc(".receipt").waitFor();
+  await loc(".quick .dock").click();
+  await page.setViewportSize({ width: 614, height: 484 });
   await loc(".quick input").fill("周报");
   await loc(".quick input").press("Enter");
   assert.equal((await last("route")).bundle, "weekly");
@@ -247,6 +351,36 @@ try {
       window.invocations.some((x) => x.op === "scan" || x.op === "usage"),
     )),
   );
+  const routedCount = () =>
+    page.evaluate(
+      () => window.invocations.filter((x) => x.op === "route").length,
+    );
+  const total = await routedCount();
+  await page.evaluate(() => {
+    window.demoWindows = { rev: "z", items: [], reason: "没有目标" };
+  });
+  await loc(".target-key").click();
+  await loc(".dest-tip").filter({ hasText: "没有目标" }).waitFor();
+  await esc();
+  await loc(".quick input").press("Enter");
+  assert.equal(
+    await routedCount(),
+    total,
+    "ambiguous chat must never receive input",
+  );
+  await page.evaluate(() => {
+    window.demoWindows = { rev: "z", items: [], copyOnly: true };
+  });
+  await esc();
+  await loc(".target-key").click();
+  await page.waitForFunction(() =>
+    document.querySelector(".target-key").innerText.includes("仅复制"),
+  );
+  await esc();
+  await loc(".quick input").fill("field-notes");
+  await loc(".quick input").press("Enter");
+  assert.equal((await last("copy")).value, "$field-notes ");
+  assert.equal(await routedCount(), total);
   assert.deepEqual(errors, []);
   console.log("✓ quick bundle, copy-only mode, no full scan");
 } catch (e) {

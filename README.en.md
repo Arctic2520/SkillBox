@@ -10,8 +10,14 @@ SkillBox is a local Windows desktop library for agent skills. Search across sour
 
 1. On Windows 10 or 11 x64, run the installer or extract the entire portable ZIP. Keep WebView2Loader.dll beside the executable. Both distributions use the same account-local data folder. The packages are unsigned. Compare your download against SHA256SUMS.txt.
 2. Press **Ctrl + K** to search names, pinyin, tags, descriptions and document text. Pin favorites, sort by estimated usage, or edit your own display metadata.
-3. Focus a saved local Codex desktop conversation and press **Alt + S**. Pick a skill or a bundle. **Enter** in the launcher attempts to append text to the draft. **Ctrl + Enter** copies only. Check the draft, add your task and send it yourself.
+3. In a Codex desktop chat, press **Alt + S**. Pick a skill or a bundle. **Enter** in the launcher attempts to append text to the draft. **Ctrl + Enter** copies only. Check the draft, add your task and send it yourself.
 4. To try the UI without installing, download the Demo HTML file from the release. It runs offline with fictional data and simulates the desktop bridge.
+
+## Draft insertion in 1.3
+
+A temporary picker stays bound to the Codex window that opened it. The pin icon keeps the picker on screen and follows the most recently activated Codex window. Return to the main library to check or change the destination. Move the pointer back onto SkillBox after switching chats inside the same window. The picker supports favorites, recent skills, groups and keyboard navigation. The [offline example](docs/screenshots/simulation.png) lets you simulate two separate drafts.
+
+![Pinned picker with fictional data](docs/screenshots/dock.png)
 
 ## What's included
 
@@ -26,7 +32,9 @@ SkillBox is a local Windows desktop library for agent skills. Search across sour
 
 ## Boundaries
 
-Conversation routing uses the Windows clipboard, desktop shortcuts, a read-only local thread lookup and accessibility APIs. It can fail if the app changes, shortcuts are reassigned or the editor is inaccessible. Check your draft before a manual paste. Outside Codex, the launcher can paste back into the originating application. SkillBox does not press Enter in the target conversation.
+SkillBox checks the window, conversation title, editor identity, focus and draft with Windows UI Automation. Normal insertion uses Unicode keyboard input without changing the clipboard. For single skills it can press Tab on a unique matching suggestion. Disable native suggestions in Settings to type plain references. Bundles use plain text. Review the result in the composer before sending it yourself. No Enter key is issued to Codex.
+
+Client updates, multiple candidate editors, permissions or a changed destination may prevent insertion. If confirmation fails after typing, the program avoids automatic retries. Outside the supported desktop window the temporary picker only copies. Window names and draft text are not written to the library by the routing code.
 
 By default the app processes Codex logs locally. You can pause analysis and clear the cache. Remote updates and model requests use the network. Do not publish your personal backups. They can include local files, configuration and task hints.
 

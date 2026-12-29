@@ -7,7 +7,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicIsize, Ordering},
+        atomic::{AtomicBool, Ordering},
         Mutex,
     },
     time::Duration,
@@ -17,16 +17,20 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use walkdir::WalkDir;
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::*,
-    WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow},
+    WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow},
 };
 mod bundles;
 mod conversation;
 mod files;
+mod follow;
 mod inventory;
 mod model;
 mod usage;
 use model::*;
-static TARGET: AtomicIsize = AtomicIsize::new(0);
+const QUICK_WIDTH: f64 = 614.;
+const QUICK_HEIGHT: f64 = 484.;
+static OPENING: Mutex<()> = Mutex::new(());
+static DOCKED: AtomicBool = AtomicBool::new(false);
 static TRAY: AtomicBool = AtomicBool::new(true);
 static HOT: AtomicBool = AtomicBool::new(false);
 static USAGE: Mutex<()> = Mutex::new(());
@@ -38,20 +42,41 @@ fn show(app: &AppHandle) {
         let _ = w.set_focus();
     }
 }
-fn quick(app: &AppHandle) -> Result<()> {
+fn quick(app: &AppHandle, from: isize, requested: Option<u64>) -> Result<()> {
+    let _guard = OPENING
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("快捷窗口正在切换"))?;
     if let Some(w) = app.get_webview_window("quick") {
         if w.is_visible()? {
+            if DOCKED.load(Ordering::SeqCst) && w.hwnd()?.0 as isize != from {
+                w.set_focus()?;
+                w.emit("refresh", ())?;
+                return Ok(());
+            }
+            DOCKED.store(false, Ordering::SeqCst);
             w.hide()?;
             return Ok(());
         }
     }
-    TARGET.store(unsafe { GetForegroundWindow() } as isize, Ordering::SeqCst);
+    DOCKED.store(false, Ordering::SeqCst);
+    let internal = from == 0
+        || app
+            .get_webview_window("main")
+            .and_then(|v| v.hwnd().ok())
+            .is_some_and(|w| w.0 as isize == from);
+    let origin = if internal {
+        requested.unwrap_or(0)
+    } else {
+        follow::identity(from as _).unwrap_or(follow::COPY_ONLY)
+    };
+    follow::open(origin);
     let w = if let Some(w) = app.get_webview_window("quick") {
         w
     } else {
         tauri::WebviewWindowBuilder::new(app, "quick", tauri::WebviewUrl::App("index.html".into()))
             .title("SkillBox · 快捷调用")
-            .inner_size(575., 406.)
+            .inner_size(QUICK_WIDTH, QUICK_HEIGHT)
+            .visible(false)
             .resizable(false)
             .center()
             .decorations(false)
@@ -59,9 +84,18 @@ fn quick(app: &AppHandle) -> Result<()> {
             .skip_taskbar(true)
             .build()?
     };
+    let _ = follow::position(&w, if origin == 0 { follow::last() } else { origin });
     w.show()?;
     w.set_focus()?;
     w.emit("refresh", ())?;
+    // A newly created WebView can become focusable a frame after the window.
+    // Retry only while the original application still has focus.
+    if from != 0 {
+        std::thread::sleep(Duration::from_millis(48));
+        if unsafe { GetForegroundWindow() } as isize == from && w.is_visible()? {
+            w.set_focus()?;
+        }
+    }
     Ok(())
 }
 fn shortcut(app: &AppHandle, on: bool) {
@@ -73,9 +107,10 @@ fn shortcut(app: &AppHandle, on: bool) {
             .global_shortcut()
             .on_shortcut("Alt+S", |app, _, e| {
                 if e.state() == ShortcutState::Pressed {
+                    let from = unsafe { GetForegroundWindow() } as isize;
                     let handle = app.clone();
                     tauri::async_runtime::spawn_blocking(move || {
-                        let _ = quick(&handle);
+                        let _ = quick(&handle, from, None);
                     });
                 }
             })
@@ -86,44 +121,18 @@ fn shortcut(app: &AppHandle, on: bool) {
         HOT.store(false, Ordering::SeqCst)
     }
 }
-fn paste(app: &AppHandle, txt: &str, insert: bool) -> Result<Value> {
-    ensure!(txt.len() < 3072 && !txt.contains(['\n', '\r']), "无效指令");
-    arboard::Clipboard::new()?.set_text(txt.to_string())?;
-    if let Some(w) = app.get_webview_window("quick") {
-        w.hide()?;
-    }
-    if !insert {
-        return Ok(json!(true));
-    }
-    let hwnd = TARGET.swap(0, Ordering::SeqCst) as *mut std::ffi::c_void;
+fn copy(app: &AppHandle, txt: &str, quick: bool) -> Result<Value> {
     ensure!(
-        !conversation::is_codex_target(hwnd as isize),
-        "请重新从 Codex 对话唤起快捷窗口"
+        txt.len() <= 4096 && !txt.is_empty() && !txt.chars().any(char::is_control),
+        "无效指令"
     );
-    unsafe {
-        if IsWindow(hwnd) == 0 {
-            return Ok(json!(false));
+    arboard::Clipboard::new()?.set_text(txt.to_string())?;
+    if quick && !DOCKED.load(Ordering::SeqCst) {
+        if let Some(w) = app.get_webview_window("quick") {
+            w.hide()?;
         }
-        SetForegroundWindow(hwnd);
-        std::thread::sleep(Duration::from_millis(160));
-        if GetForegroundWindow() != hwnd
-            || GetAsyncKeyState(VK_MENU as i32) < 0
-            || GetAsyncKeyState(VK_SHIFT as i32) < 0
-        {
-            return Ok(json!(false));
-        }
-        let mut input: [INPUT; 4] = std::mem::zeroed();
-        for (i, key) in [VK_CONTROL, 0x56, 0x56, VK_CONTROL].iter().enumerate() {
-            input[i].r#type = INPUT_KEYBOARD;
-            input[i].Anonymous.ki.wVk = *key;
-            if i > 1 {
-                input[i].Anonymous.ki.dwFlags = KEYEVENTF_KEYUP
-            }
-        }
-        Ok(json!(
-            SendInput(4, input.as_ptr(), std::mem::size_of::<INPUT>() as i32) == 4
-        ))
     }
+    Ok(json!(true))
 }
 fn validate_endpoint(endpoint: &str) -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(&format!(
@@ -171,7 +180,36 @@ fn ai(a: &Value) -> Result<Value> {
     }
     Ok(json!(out))
 }
-fn dispatch(app: &AppHandle, op: &str, a: &Value) -> Result<Value> {
+fn dispatch(app: &AppHandle, win: &tauri::WebviewWindow, op: &str, a: &Value) -> Result<Value> {
+    let is_quick = win.label() == "quick";
+    match op {
+        "destinations" => return conversation::destinations(is_quick),
+        "launcher" => {
+            let requested = if text(&a["stamp"]).is_empty() {
+                None
+            } else {
+                Some(conversation::resolve_key(
+                    text(&a["stamp"]),
+                    text(&a["rev"]),
+                )?)
+            };
+            quick(app, 0, requested)?;
+            return Ok(Value::Null);
+        }
+        "dock" if is_quick => {
+            ensure!(win.is_visible()?, "面板已收起");
+            let on = a["value"] == true;
+            follow::dock(on);
+            let _ = follow::position(win, follow::last());
+            return conversation::destinations(true);
+        }
+        "drag_panel" if is_quick => {
+            win.start_dragging()?;
+            return Ok(Value::Null);
+        }
+        "copy" => return copy(app, text(&a["value"]), is_quick),
+        _ => {}
+    }
     let base = app.path().app_local_data_dir()?;
     let db = db(&base)?;
     let id = text(&a["id"]);
@@ -215,20 +253,13 @@ fn dispatch(app: &AppHandle, op: &str, a: &Value) -> Result<Value> {
         }
         "ai" => return ai(a),
         "close" => {
+            DOCKED.store(false, Ordering::SeqCst);
             if let Some(w) = app.get_webview_window("quick") {
                 w.hide()?
             }
             return Ok(Value::Null);
         }
-        "route" => {
-            return conversation::route(app, &db, id, text(&a["bundle"]), a["quick"] == true)
-        }
-        "codex_window" => {
-            return Ok(json!(conversation::is_codex_target(
-                TARGET.load(Ordering::SeqCst)
-            )))
-        }
-        "copy" => return paste(app, text(&a["value"]), a["insert"] == true),
+        "route" => return conversation::route(app, win, &db, a),
         "open" => {
             let p = if id.is_empty() {
                 base
@@ -284,9 +315,14 @@ fn dispatch(app: &AppHandle, op: &str, a: &Value) -> Result<Value> {
     }
 }
 #[tauri::command]
-async fn rpc(app: AppHandle, op: String, a: Value) -> Result<Value, String> {
+async fn rpc(
+    app: AppHandle,
+    win: tauri::WebviewWindow,
+    op: String,
+    a: Value,
+) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        dispatch(&app, &op, &a).map_err(|e| format!("{e:#}"))
+        dispatch(&app, &win, &op, &a).map_err(|e| format!("{e:#}"))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -297,8 +333,10 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             use tauri::{menu::MenuBuilder, tray::TrayIconBuilder};
+            follow::start(app.handle());
             let menu = MenuBuilder::new(app)
                 .text("show", "打开 SkillBox")
+                .text("launch", "快捷调用    Alt + S")
                 .text("quit", "退出")
                 .build()?;
             TrayIconBuilder::new()
@@ -309,6 +347,11 @@ fn main() {
                 .on_menu_event(|app, e| {
                     if e.id.as_ref() == "quit" {
                         app.exit(0)
+                    } else if e.id.as_ref() == "launch" {
+                        let handle = app.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let _ = quick(&handle, 0, None);
+                        });
                     } else {
                         show(app)
                     }
@@ -335,11 +378,29 @@ fn main() {
                 if w.label() == "quick" || TRAY.load(Ordering::SeqCst) =>
             {
                 api.prevent_close();
+                if w.label() == "quick" {
+                    DOCKED.store(false, Ordering::SeqCst);
+                }
                 let _ = w.hide();
             }
             tauri::WindowEvent::CloseRequested { .. } => w.app_handle().exit(0),
-            tauri::WindowEvent::Focused(false) if w.label() == "quick" => {
-                let _ = w.hide();
+            tauri::WindowEvent::Focused(false)
+                if w.label() == "quick" && !DOCKED.load(Ordering::SeqCst) =>
+            {
+                // WebView2 can briefly report focus loss while transferring focus to its child.
+                let quick = w.clone();
+                let revision = follow::revision(true);
+                tauri::async_runtime::spawn_blocking(move || {
+                    std::thread::sleep(Duration::from_millis(155));
+                    if !DOCKED.load(Ordering::SeqCst)
+                        && follow::revision(true) == revision
+                        && quick
+                            .hwnd()
+                            .is_ok_and(|h| h.0 != unsafe { GetForegroundWindow() })
+                    {
+                        let _ = quick.hide();
+                    }
+                });
             }
             _ => {}
         })

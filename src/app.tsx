@@ -5,7 +5,13 @@ import React, {
   useMemo,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { invoke } from "@tauri-apps/api/core";
+import {
+  TargetPicker,
+  useTargets,
+  outcome,
+  instruction,
+  rpc,
+} from "./destinations";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   Data,
@@ -19,6 +25,7 @@ import {
 import { diffLines } from "diff";
 import {
   MessageSquarePlus,
+  CornerDownLeft,
   Moon,
   Sun,
   Waves,
@@ -81,9 +88,10 @@ import "./style.css";
 import "./features.css";
 import { Atmosphere } from "./atmosphere";
 import "./glass.css";
+import "./interaction.css";
 const win = getCurrentWebviewWindow(),
   quick = win.label === "quick";
-const rpc = (op: string, a: any = {}): Promise<any> => invoke("rpc", { op, a });
+
 const icons = [
   Shapes,
   GraduationCap,
@@ -217,17 +225,6 @@ function Diff({ old, next }: { old: string; next: string }) {
     </pre>
   );
 }
-function outcome(r: any) {
-  if (r.status === "fallback")
-    return (
-      r.reason +
-      (r.copied ? "。已复制指令，可手动粘贴。" : "。请手动复制指令。")
-    );
-  const dest = r.title ? "「" + r.title + "」" : "当前对话";
-  if (r.status === "exists") return dest + " 的草稿里已有该 Skill，未重复插入";
-  if (r.status === "inserted") return "已插入" + dest + "，等待你发送";
-  return "已尝试插入" + dest + "，请检查输入框，未自动发送";
-}
 function Changes({
   value,
   raw,
@@ -296,87 +293,154 @@ function Changes({
     </>
   );
 }
-function Quick() {
+export function Quick() {
   const [all, set] = state<any[]>([]),
     [q, Q] = state(""),
     [i, I] = state(0),
-    [target, Target] = state(false),
+    [scope, Scope] = state("全部"),
     [hint, Hint] = state(""),
     [working, Working] = state(false),
-    inp = ref<HTMLInputElement>(null);
+    [loading, Loading] = state(true);
+  const inp = ref<HTMLInputElement>(null),
+    serial = ref(0),
+    lock = ref(false);
+  const target = useTargets(true);
+  const docked = !!target.result.docked;
+  const [done, Done] = state("");
+  const clearDone = ref<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function acknowledge(text: string) {
+    Done(text);
+    clearTimeout(clearDone.current);
+    clearDone.current = setTimeout(() => Done(""), 2900);
+  }
   function load() {
+    const request = ++serial.current;
     Q("");
     I(0);
+    Scope("全部");
     set([]);
-    inp.current?.focus();
     Hint("");
+    Done("");
     Working(false);
+    Loading(true);
+    inp.current?.focus();
     localStorage.removeItem("events");
-    Promise.all([rpc("quick_list"), rpc("codex_window")])
-      .then(([s, usingCodex]) => {
-        Target(!!usingCodex);
+    rpc("quick_list")
+      .then((s) => {
+        if (request !== serial.current) return;
         theme(s.settings);
         const items = Data(s.list, [], s.counts);
         const combos = (Array.isArray(s.bundles) ? s.bundles : [])
           .map((b: Bundle) => bundleEntry(b, items))
           .filter((b: any) => !b.missing.length);
-        set(
-          [
-            ...combos,
-            ...items.filter(
-              (x) =>
-                !x.off &&
-                !x.error &&
-                !x.blocked &&
-                (!usingCodex || routable(x)),
-            ),
-          ].sort(frequent),
-        );
+        set([...combos, ...items.filter(routable)].sort(frequent));
       })
-      .catch((e) => Hint(String(e)));
+      .catch((e) => Hint(String(e)))
+      .finally(() => {
+        if (request === serial.current) Loading(false);
+      });
   }
   effect(() => {
     load();
-    let u = win.listen("refresh", load);
+    const u = win.listen("refresh", load);
     return () => {
+      serial.current++;
+      clearTimeout(clearDone.current);
       u.then((f) => f());
     };
   }, []);
-  const list = all
-    .filter((x) => match(x, q))
-    .sort((a, b) => rank(b, q) - rank(a, q) || frequent(a, b))
-    .slice(0, 60);
-  const send = async (x: any, insert = true) => {
-    if (!x || working) return;
+  const scopes = ["全部", "收藏", "最近", "组合"];
+  const list = useMemo(
+    () =>
+      all
+        .filter(
+          (x) =>
+            (scope === "全部" ||
+              (scope === "收藏"
+                ? x.m.star
+                : scope === "最近"
+                  ? x.last
+                  : x.bundle)) &&
+            match(x, q),
+        )
+        .sort(
+          (a, b) =>
+            rank(b, q) - rank(a, q) ||
+            (scope === "最近" ? b.last - a.last : frequent(a, b)),
+        ),
+    [all, q, scope],
+  );
+  function reset(next: string) {
+    Q(next);
+    I(0);
+    Hint("");
+    inp.current?.focus();
+  }
+  function filter(s: string) {
+    Scope(s);
+    I(0);
+    Hint("");
+    inp.current?.focus();
+  }
+  const send = async (x: any, copy = false) => {
+    if (!x || lock.current) return;
+    lock.current = true;
     Working(true);
+    Hint("");
     try {
-      if (target && insert)
-        await rpc("route", {
-          id: x.bundle ? "" : x.id,
-          bundle: x.bundle || "",
-          quick: true,
-        });
-      else
-        await rpc("copy", { value: x.command || "$" + x.name + " ", insert });
+      if (copy) {
+        await rpc("copy", { value: instruction(x), insert: false });
+        if (docked) acknowledge("已复制指令");
+      } else {
+        const r = await target.route(x);
+        if (r.status === "fallback") Hint(outcome(r));
+        else if (docked) acknowledge(outcome(r));
+      }
     } catch (e) {
       Hint(String(e));
     } finally {
       Working(false);
+      lock.current = false;
     }
   };
   effect(() => {
-    document.querySelector(".chosen")?.scrollIntoView({ block: "nearest" });
-  }, [i]);
+    document
+      .querySelector(".quick section .chosen")
+      ?.scrollIntoView({ block: "nearest" });
+  }, [i, scope, q]);
   return (
     <div
-      className="quick"
+      className={"quick palette" + (docked ? " docked" : "")}
       onKeyDown={(e) => {
-        if (e.key === "Escape") rpc("close");
-        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+        if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey) return;
+        if (e.key === "Escape") {
           e.preventDefault();
-          send(list[i], !e.ctrlKey);
+          if (target.open) target.toggle(false);
+          else rpc("close");
+          return;
         }
-        if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+        if (target.open || working) return;
+        if (e.ctrlKey && /^[1-4]$/.test(e.key)) {
+          e.preventDefault();
+          filter(scopes[Number(e.key) - 1]);
+          return;
+        }
+        if (e.target !== inp.current) {
+          if (
+            e.key === "Enter" &&
+            e.ctrlKey &&
+            (e.target as HTMLElement).closest("#quick-list")
+          ) {
+            e.preventDefault();
+            if (!e.repeat) send(list[i], true);
+          }
+          return;
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (!e.repeat) send(list[i], e.ctrlKey);
+        }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
           I(
             Math.max(
@@ -387,48 +451,188 @@ function Quick() {
         }
       }}
     >
+      <div className="palette-top">
+        <div
+          className="drag-handle"
+          title="拖动面板"
+          onMouseDown={(e) => {
+            if (e.button === 0) {
+              e.preventDefault();
+              rpc("drag_panel").catch((err) => Hint(String(err)));
+            }
+          }}
+        >
+          <img draggable={false} src={logo} alt="" />
+          <b>{docked ? "跟随对话" : "快捷调用"}</b>
+        </div>
+        <div className="grow" />
+        <TargetPicker target={target} quick />
+        <button
+          className="dismiss dock"
+          aria-pressed={docked}
+          title={docked ? "取消固定" : "固定面板，切换对话时自动跟随"}
+          disabled={working || target.pending}
+          onClick={async () => {
+            Hint("");
+            Done("");
+            await target.refresh(true, !docked);
+            inp.current?.focus();
+          }}
+        >
+          <Pin fill={docked ? "currentColor" : "none"} />
+        </button>
+        <button
+          className="dismiss"
+          title="关闭快捷面板 (Esc)"
+          onClick={() => rpc("close")}
+        >
+          <X />
+        </button>
+      </div>
       <div className="row">
         <Search />
         <input
-          autoFocus
-          value={q}
           ref={inp}
+          value={q}
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
           placeholder="搜索技能、组合、拼音或标签…"
-          onChange={(e) => {
-            Q(e.target.value);
-            I(0);
-          }}
+          aria-label="搜索快捷技能"
+          aria-controls="quick-list"
+          role="combobox"
+          aria-expanded="true"
+          aria-activedescendant={list[i] ? "quick-item-" + i : undefined}
+          onChange={(e) => reset(e.target.value)}
         />
-        <kbd>Esc</kbd>
+        {q ? (
+          <button
+            className="dismiss"
+            title="清空搜索"
+            onClick={() => reset("")}
+          >
+            <X />
+          </button>
+        ) : (
+          <kbd>Esc</kbd>
+        )}
       </div>
-      <section>
+      <div className="palette-tabs">
+        {scopes.map((s, j) => (
+          <button
+            key={s}
+            title={"Ctrl + " + (j + 1)}
+            aria-pressed={s === scope}
+            onClick={() => filter(s)}
+          >
+            {s}
+          </button>
+        ))}
+        <div className="grow" />
+        <small>{loading ? "正在加载" : list.length + " 项"}</small>
+      </div>
+      <section id="quick-list" role="listbox" aria-label="可用的技能和组合">
         {list.map((x, j) => (
           <button
             key={x.id}
+            id={"quick-item-" + j}
+            role="option"
+            aria-selected={i === j}
             className={i === j ? "chosen" : ""}
-            onClick={() => send(x)}
+            title={instruction(x)}
+            onFocus={() => I(j)}
+            onMouseMove={() => {
+              if (!working && i !== j) I(j);
+            }}
+            onClick={(e) => send(x, e.ctrlKey)}
           >
             <Glyph m={x.m} />
-            <b>{x.m.title}</b>
-            <small>{x.platform}</small>
-            <span className="grow" />
-            <small>{x.bundle ? x.members.length + " 项" : "$" + x.name}</small>
+            <span className="q-label">
+              <b>
+                {x.m.title}
+                {x.m.star && <Star fill="currentColor" />}
+              </b>
+              <small>{x.m.desc || x.command || x.platform}</small>
+            </span>
+            <code>
+              {x.bundle ? x.members.length + " 项组合" : "$" + x.name}
+            </code>
+            {i === j &&
+              (target.result.copyOnly ? <Copy /> : <CornerDownLeft />)}
           </button>
         ))}
-        {!list.length && <p>没有匹配项</p>}
+        {!list.length && !loading && (
+          <div className="q-empty">
+            <Search />
+            <b>
+              {q
+                ? "没有找到匹配项"
+                : scope === "收藏"
+                  ? "点击技能卡片上的星标即可收藏"
+                  : scope === "组合"
+                    ? "去技能库保存常用组合"
+                    : scope === "最近"
+                      ? "暂无最近记录"
+                      : "暂无可调用的技能"}
+            </b>
+            {(q || scope !== "全部") && (
+              <button
+                onClick={() => {
+                  filter("全部");
+                  reset("");
+                }}
+              >
+                查看全部
+              </button>
+            )}
+          </div>
+        )}
       </section>
-      <footer>
-        {hint ||
-          (working
-            ? "正在检查目标窗口…"
-            : target
-              ? "Codex　↵ 插入当前对话，不发送　Ctrl + Enter 仅复制"
-              : "↑ ↓ 选择　 Enter 插入到原窗口　 Ctrl + Enter 仅复制")}
+      <footer role="status">
+        {hint ? (
+          <>
+            <AlertCircle />
+            {hint}
+          </>
+        ) : working ? (
+          <>
+            <LoaderCircle className="spin" />
+            正在核对窗口和草稿…
+          </>
+        ) : done ? (
+          <>
+            <CircleCheck />
+            <span className="receipt" title={done}>
+              {done}
+            </span>
+          </>
+        ) : (
+          <>
+            <span>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> 选择
+            </span>
+            <span>
+              <kbd>Enter</kbd>
+              {target.result.copyOnly ? "复制" : "写入草稿"}
+            </span>
+            <span className="copy-hint">
+              <kbd>Ctrl + Enter</kbd> 复制
+            </span>
+            <span className="grow" />
+            <span className="safe">
+              <ShieldCheck />
+              不自动发送
+            </span>
+          </>
+        )}
       </footer>
     </div>
   );
 }
 function App() {
+  const target = useTargets();
+  const [cursor, Cursor] = state(0);
   const [data, D] = state<any[]>([]),
     [events, E] = state<any[]>([]),
     [prefs, P] = state<any>({}),
@@ -478,6 +682,7 @@ function App() {
     lock = ref(false),
     started = ref(false);
   function msg(t: any) {
+    Last(null);
     Z(String(t));
     clearTimeout(timer.current);
     timer.current = setTimeout(() => Z(""), 4800);
@@ -497,9 +702,19 @@ function App() {
   }
   const [lastRoute, Last] = state<any>(null);
   function showRoute(r: any) {
+    Z("");
     Last(r);
-    msg(outcome(r));
   }
+  effect(() => {
+    if (!lastRoute) return;
+    const close = setTimeout(
+      () => Last(null),
+      lastRoute.status === "fallback" || lastRoute.status === "attempted"
+        ? 14000
+        : 5200,
+    );
+    return () => clearTimeout(close);
+  }, [lastRoute]);
   effect(() => {
     const u = win.listen("routed", (e) => showRoute(e.payload));
     return () => {
@@ -507,20 +722,29 @@ function App() {
     };
   }, []);
   function toChat(v: any) {
-    job("正在核对 Codex 对话与输入框…", async () => {
-      const r = await rpc("route", {
-        id: v.bundle ? "" : v.id,
-        bundle: v.bundle || "",
-        quick: false,
-      });
-      showRoute(r);
+    job("正在核对对话并写入草稿…", async () => {
+      Last(null);
+      Z("");
+      const r = await target.route(v);
+      showRoute({ ...r, command: instruction(v) });
     });
   }
   const list = useMemo(() => Data(data, events), [data, events]);
   const personal = list.filter((x) => agents.includes(x.platform)),
     bound = personal.filter((x) => x.source.url),
     dups = list.filter((x) => x.dup);
-  const cats = Array.from(new Set(personal.map((x) => x.m.cat))).filter(
+  const homeItems = useMemo(
+    () =>
+      list.filter(
+        (v) =>
+          agents.includes(v.platform) ||
+          v.m.pin ||
+          v.m.star ||
+          (routable(v) && v.count > 0),
+      ),
+    [list],
+  );
+  const cats = Array.from(new Set(homeItems.map((x) => x.m.cat))).filter(
     Boolean,
   );
   async function scan() {
@@ -603,6 +827,7 @@ function App() {
   }
   function go(p: string) {
     Last(null);
+    Cursor(0);
     Z("");
     N(p);
     Q("");
@@ -689,9 +914,12 @@ function App() {
   const visible = useMemo(() => {
     let pool =
       page === "我的技能"
-        ? q.trim() || platform === "插件" || platform === "系统"
+        ? q.trim() ||
+          platform === "插件" ||
+          platform === "系统" ||
+          filter === "可插入"
           ? list
-          : personal
+          : homeItems
         : page === "我的收藏"
           ? list.filter((v) => v.m.star)
           : page === "最近使用"
@@ -703,7 +931,7 @@ function App() {
                 : page === "更新中心"
                   ? personal
                   : page.startsWith("#")
-                    ? personal.filter((v) => v.m.cat === page.slice(1))
+                    ? homeItems.filter((v) => v.m.cat === page.slice(1))
                     : list;
     let a = pool.filter(
       (v) =>
@@ -712,20 +940,26 @@ function App() {
           v.platform === platform ||
           (platform === "插件" && v.platform.startsWith("插件"))) &&
         (filter === "全部状态" ||
-          (filter === "已停用"
-            ? v.off || v.blocked
-            : filter === "需注意"
-              ? v.ambiguous ||
-                v.error ||
-                v.warnings?.length ||
-                ["已拦截", "需核对", "本地已改", "需审查", "检查失败"].includes(
-                  v.source.status,
-                )
-              : filter === "可更新"
-                ? !v.source.locked && v.source.status === "可更新"
-                : filter === "已绑定"
-                  ? v.source.url
-                  : !v.off && !v.ro && !v.blocked && !v.error)),
+          (filter === "可插入"
+            ? routable(v)
+            : filter === "已停用"
+              ? v.off || v.blocked
+              : filter === "需注意"
+                ? v.ambiguous ||
+                  v.error ||
+                  v.warnings?.length ||
+                  [
+                    "已拦截",
+                    "需核对",
+                    "本地已改",
+                    "需审查",
+                    "检查失败",
+                  ].includes(v.source.status)
+                : filter === "可更新"
+                  ? !v.source.locked && v.source.status === "可更新"
+                  : filter === "已绑定"
+                    ? v.source.url
+                    : !v.off && !v.ro && !v.blocked && !v.error)),
     );
     const col = page === "最近使用" ? 1 : sorts.indexOf(sort);
     const order = (v: any) => {
@@ -750,7 +984,7 @@ function App() {
         ][col] || 0) * (page === "最近使用" ? -1 : asc ? 1 : -1) ||
         u.id.localeCompare(v.id),
     );
-  }, [list, page, q, platform, sort, asc, prefs.order, filter]);
+  }, [list, homeItems, page, q, platform, sort, asc, prefs.order, filter]);
   function reorder(to: string) {
     if (!drag || drag === to || sort !== sorts[6]) return;
     const ids = visible.map((v) => v.id);
@@ -767,7 +1001,8 @@ function App() {
     R("");
   }
   function copy(v: any) {
-    rpc("copy", { value: "$" + v.name + " " })
+    if (v.off || v.blocked || v.error) return msg("这项技能当前不可用");
+    rpc("copy", { value: instruction(v), insert: false })
       .then(() => msg("已复制 $" + v.name + "，可粘贴到输入框"))
       .catch(msg);
   }
@@ -1014,6 +1249,13 @@ function App() {
       M("对比两个目录");
     });
   }
+  const selectedIndex = Math.min(cursor, Math.max(0, visible.length - 1));
+  effect(() => {
+    if (q.trim() && document.activeElement === search.current)
+      document
+        .getElementById("match-" + selectedIndex)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [selectedIndex, q]);
   const action = (v: any) =>
     direct && routable(v)
       ? toChat(v)
@@ -1134,7 +1376,11 @@ function App() {
       {page === "我的技能" && q.trim() && (
         <div className="search-info">
           <Search size={15} />
-          搜索范围已扩展到全部来源。按 Enter 打开首项，按 Esc 清除。
+          全部来源 · ↑ ↓ 选择 · Enter{" "}
+          {direct && routable(visible[selectedIndex])
+            ? "写入草稿"
+            : "查看详情"}{" "}
+          · Ctrl + Enter 复制 · Esc 清空
         </div>
       )}
       {(inventoryInfo.configWarning || inventoryInfo.skipped > 0) && (
@@ -1159,15 +1405,6 @@ function App() {
         <div className="hint">
           <Layers />
           系统与插件缓存仅供查看，缓存存在不代表已启用。插件按技能保留扫描到的最高版本。
-        </div>
-      )}
-      {lastRoute && !update && !evolving && page !== "重复检测" && (
-        <div className="route-result" role="status">
-          <MessageSquarePlus size={15} />
-          <span>{outcome(lastRoute)}</span>
-          <button className="plain" title="关闭提示" onClick={() => Last(null)}>
-            <XIcon />
-          </button>
         </div>
       )}
       <div className="controls">
@@ -1199,11 +1436,17 @@ function App() {
           ))}
         </select>
         <select value={filter} onChange={(e) => FilterBy(e.target.value)}>
-          {["全部状态", "启用目录", "已停用", "已绑定", "可更新", "需注意"].map(
-            (v) => (
-              <option key={v}>{v}</option>
-            ),
-          )}
+          {[
+            "全部状态",
+            "可插入",
+            "启用目录",
+            "已停用",
+            "已绑定",
+            "可更新",
+            "需注意",
+          ].map((v) => (
+            <option key={v}>{v}</option>
+          ))}
         </select>
         <div className="grow" />
         {page !== "最近使用" && (
@@ -1258,6 +1501,9 @@ function App() {
         {visible.map((v, i) => (
           <article
             key={v.id}
+            id={"match-" + i}
+            data-match={!!q.trim() && i === selectedIndex}
+            data-direct={direct && routable(v)}
             style={{ "--order": Math.min(i, 7) } as React.CSSProperties}
             tabIndex={0}
             onPointerDown={(e) => {
@@ -1269,7 +1515,16 @@ function App() {
             }}
             onPointerCancel={() => R("")}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && e.target === e.currentTarget) action(v);
+              if (
+                e.key === "Enter" &&
+                !e.nativeEvent.isComposing &&
+                !e.repeat &&
+                e.target === e.currentTarget
+              ) {
+                e.preventDefault();
+                if (e.ctrlKey) copy(v);
+                else action(v);
+              }
             }}
             title={
               direct && routable(v) ? "插入当前 Codex 对话，不发送" : undefined
@@ -1280,7 +1535,10 @@ function App() {
               <Glyph m={v.m} />
               <div className="name">
                 <b title={v.m.title}>{v.m.title}</b>
-                <small title={v.name}>{v.name}</small>
+                <small title={v.name}>
+                  {routable(v) ? "$" : ""}
+                  {v.name}
+                </small>
               </div>
               {v.m.pin && <Pin size={14} />}
               {direct && routable(v) && (
@@ -1434,7 +1692,7 @@ function App() {
   );
   return (
     <div className="shell">
-      <aside>
+      <aside inert={!!(x || modal)}>
         <div className="brand">
           <img src={logo} />
           SkillBox
@@ -1450,7 +1708,7 @@ function App() {
               {t}
               <span className="grow" />
               {[
-                personal.length,
+                homeItems.length,
                 list.filter((v) => v.m.star).length,
                 null,
                 list.length,
@@ -1486,29 +1744,57 @@ function App() {
           <Settings />
           设置
           <span className="grow" />
-          <small>v1.2</small>
+          <small>v1.3</small>
         </button>
       </aside>
-      <main>
+      <main inert={!!(x || modal)}>
         <header>
           <div className="search">
             <Search />
             <input
               ref={search}
               placeholder="搜索名称、拼音、标签或正文"
+              aria-label="搜索技能"
+              aria-activedescendant={
+                q.trim() && visible.length
+                  ? "match-" + selectedIndex
+                  : undefined
+              }
               onKeyDown={(e) => {
                 if (
-                  e.key === "Enter" &&
-                  !e.nativeEvent.isComposing &&
-                  q.trim() &&
-                  visible.length
-                ) {
+                  e.nativeEvent.isComposing ||
+                  e.keyCode === 229 ||
+                  !q.trim() ||
+                  !visible.length ||
+                  e.altKey
+                )
+                  return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
-                  action(visible[0]);
+                  Cursor(
+                    Math.max(
+                      0,
+                      Math.min(
+                        visible.length - 1,
+                        selectedIndex + (e.key === "ArrowDown" ? 1 : -1),
+                      ),
+                    ),
+                  );
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (e.repeat) return;
+                  const item = visible[selectedIndex];
+                  if (e.ctrlKey) {
+                    if (!item.off && !item.blocked && !item.error) copy(item);
+                    else msg("这项技能当前不可用");
+                  } else action(item);
                 }
               }}
               value={q}
               onChange={(e) => {
+                Cursor(0);
+                Last(null);
                 if (settings || stat || page === "技能组合") {
                   N("全部来源");
                   F("全部平台");
@@ -1526,9 +1812,20 @@ function App() {
             )}
           </div>
           <div className="grow" />
-          <button className="launcher" onClick={() => M("快捷调用")}>
+          <TargetPicker target={target} />
+          <button
+            className="launcher"
+            title="打开快捷面板"
+            onClick={() =>
+              rpc("launcher", {
+                stamp: target.manual,
+                rev: target.result.rev,
+              }).catch(msg)
+            }
+          >
             <Keyboard />
-            快捷调用 <kbd>{hot ? "Alt S" : "未开启"}</kbd>
+            <span>快捷调用</span>
+            {hot && <kbd>Alt S</kbd>}
           </button>
           <button
             className="plain theme-key"
@@ -1659,6 +1956,25 @@ function App() {
                     <option value="dark">深色</option>
                   </select>
                 </div>
+                <div className="line call-settings">
+                  <h3>对话与快捷调用</h3>
+                  <button className="btn" onClick={() => M("快捷调用")}>
+                    <Keyboard />
+                    使用说明
+                  </button>
+                </div>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={prefs.mention !== false}
+                    onChange={(e) => pref({ mention: e.target.checked })}
+                  />
+                  优先选中 Codex 原生技能
+                </label>
+                <p>
+                  单项技能出现唯一匹配的候选时，用 Tab 选中。关闭后仅键入
+                  $指令。组合始终使用文字指令，不自动发送。
+                </p>
                 <label>
                   <input
                     type="checkbox"
@@ -1818,6 +2134,7 @@ function App() {
       {x && (
         <div
           className="shade"
+          inert={!!modal}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget && !busy) closeDrawer();
           }}
@@ -2255,7 +2572,7 @@ function App() {
                   <div className="grow" />
                   <button
                     className="btn"
-                    disabled={x.off}
+                    disabled={x.off || x.blocked || x.error}
                     onClick={() => copy(x)}
                   >
                     <Copy />
@@ -2509,13 +2826,21 @@ function App() {
             ) : (
               <>
                 <p>
-                  打开一个 Codex 对话，点击技能卡片。SkillBox
-                  会读取当前聊天链接或本地对话路径，检查输入框后在草稿末尾插入技能指令，不会回车发送。识别过程会占用剪贴板。
+                  在 Codex 窗口按 Alt + S，搜索后点击技能或按
+                  Enter。快捷面板会锁定该窗口。也可以直接切到技能库点卡片，顶部显示跟随的对话。
                 </p>
                 <p>
-                  多个 Codex 窗口时，从目标窗口按 Alt + S 再选技能。Ctrl + Enter
-                  仅复制。若识别失败，请检查输入框后按 Ctrl + V
-                  手动粘贴。其他应用仍使用原窗口粘贴。
+                  点快捷面板右上角的图钉后，面板常驻在一旁，切回 Codex
+                  再选不同对话，面板会重新跟随。拖动左上角可以调整位置，按 Esc
+                  收起。
+                </p>
+                <p>
+                  保留原稿，在末尾键入指令。只有单项技能出现唯一匹配的候选时，才会尝试用
+                  Tab 选中原生技能。由你补充任务并发送。
+                </p>
+                <p>
+                  多个窗口时可以点击顶部的对话名称改选一次。没有可用对话时，可点复制或在快捷面板按
+                  Ctrl + Enter。从其他应用唤起时仅复制，不会向该应用键入。
                 </p>
               </>
             )}
@@ -2527,13 +2852,47 @@ function App() {
           {toast}
         </div>
       )}
-      {busy && (
-        <div className="working">
-          <div>
-            <LoaderCircle className="spin" />
-            {busy}
-          </div>
+      {lastRoute && !toast && (
+        <div className={"route-result " + lastRoute.status} role="status">
+          {lastRoute.status === "fallback" ||
+          lastRoute.status === "attempted" ? (
+            <AlertCircle size={16} />
+          ) : (
+            <CircleCheck size={16} />
+          )}
+          <span title={outcome(lastRoute)}>{outcome(lastRoute)}</span>
+          {lastRoute.status === "fallback" && lastRoute.command && (
+            <button
+              className="rescue"
+              onClick={() =>
+                rpc("copy", { value: lastRoute.command, insert: false })
+                  .then(() => msg("已复制指令"))
+                  .catch(msg)
+              }
+            >
+              <Copy />
+              复制指令
+            </button>
+          )}
+          <button className="plain" title="关闭提示" onClick={() => Last(null)}>
+            <XIcon />
+          </button>
         </div>
+      )}
+      {busy.startsWith("正在核对对话") ? (
+        <div className="route-result progress" role="status">
+          <LoaderCircle className="spin" size={16} />
+          {busy}
+        </div>
+      ) : (
+        busy && (
+          <div className="working">
+            <div>
+              <LoaderCircle className="spin" />
+              {busy}
+            </div>
+          </div>
+        )
       )}
     </div>
   );

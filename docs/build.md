@@ -19,7 +19,7 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo test --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --locked
 ```
 
-Most tests use temporary folders and a fake desktop bridge. Three diagnostic tests are ignored in the standard suite. The GitHub probe downloads a public example to a temporary folder. The inventory diagnostic reads local skills and logs, storing its cache in a temporary database. The conversation diagnostic enumerates visible candidates and checks local thread identifiers without focusing the conversation, reading drafts, or pressing keys. Choose the appropriate diagnostic by name if needed.
+Most tests use temporary folders and a fake desktop bridge. Three diagnostic tests are ignored in the standard suite. The GitHub probe downloads a public example to a temporary folder. The inventory diagnostic reads local skills and logs, storing its cache in a temporary database. The conversation diagnostic enumerates eligible Codex windows and compares two fresh snapshots of the window, document and composer identities. It does not focus the conversation, read draft contents or press keys. Choose the appropriate diagnostic by name if needed.
 
 ```powershell
 cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol github_probe -- --ignored
@@ -32,7 +32,7 @@ npm run tauri -- build --ci --bundles nsis
 npm run demo
 ```
 
-With the default Cargo target directory, the executable and installer are under src-tauri/target/release and its bundle/nsis subdirectory. If CARGO_TARGET_DIR is set, use its release subdirectory instead. The standalone UI demo is generated under dist-demo. It imports only the fictional fixture and the UI, runs with a restrictive content security policy and uses an in-memory store.
+With the default Cargo target directory, the executable and installer are under src-tauri/target/release and its bundle/nsis subdirectory. If CARGO_TARGET_DIR is set, use its release subdirectory instead. The standalone UI demo is generated under dist-demo. The UI test suite additionally builds a temporary, offline demo and checks two independent drafts without network access. It imports only the fictional fixture and the UI, runs with a restrictive content security policy and uses an in-memory store.
 
 ## Prepare a public release
 
@@ -43,8 +43,8 @@ With the default Cargo target directory, the executable and installer are under 
 5. Verify the archives and compute SHA-256 checksums for the setup executable, portable ZIP, source ZIP and offline HTML. Download the published assets again and compare their digests.
 
 ```powershell
-git archive --format=zip --prefix=SkillBox-1.2.0/ --output=SkillBox-1.2.0-Source.zip v1.2.0
-Get-FileHash -Algorithm SHA256 -LiteralPath .\SkillBox-1.2.0-Setup.exe
+git archive --format=zip --prefix=SkillBox-1.3.0/ --output=SkillBox-1.3.0-Source.zip v1.3.0
+Get-FileHash -Algorithm SHA256 -LiteralPath .\SkillBox-1.3.0-Setup.exe
 ```
 
 See [the Windows workflow](../.github/workflows/windows.yml) for the checks run on changes to main. Publishing a release is separate from the build job.

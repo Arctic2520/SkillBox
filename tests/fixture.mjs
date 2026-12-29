@@ -168,7 +168,25 @@ export function demo() {
       },
     ],
   };
+  window.demoWindows = {
+    rev: "m1",
+    selected: "talk-1",
+    items: [
+      { stamp: "talk-1", title: "产品周报 · 十二月", slot: 1 },
+      { stamp: "talk-2", title: "整理调研记录", slot: 2 },
+    ],
+    pinned: false,
+    reason: "请选择要插入的对话",
+  };
+  if (location.search)
+    window.demoWindows = {
+      ...window.demoWindows,
+      pinned: true,
+      rev: "q1",
+      items: window.demoWindows.items.slice(0, 1),
+    };
   const calls = (window.invocations = []);
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
     metadata: {
       currentWindow: { label: location.search ? "quick" : "main" },
@@ -196,7 +214,27 @@ export function demo() {
       if (op === "settings") prefs = a.value;
       if (op === "meta") list.find((x) => x.id === a.id).meta = a.value;
       if (op === "bundles") bundles = a.value;
-      if (op === "route") return { status: "inserted", title: "演示对话" };
+      if (op === "dock") {
+        window.demoWindows = {
+          ...window.demoWindows,
+          docked: a.value,
+          pinned: !a.value,
+          rev: a.value ? "d1/1" : "q2",
+        };
+        return structuredClone(window.demoWindows);
+      }
+      if (op === "destinations") return structuredClone(window.demoWindows);
+      if (op === "route") {
+        const target = window.demoWindows.items.find(
+          (x) => x.stamp === a.stamp,
+        );
+        if (!target || a.rev !== window.demoWindows.rev)
+          return { status: "fallback", reason: "原对话已切换或关闭，未插入" };
+        return {
+          status: a.bundle || prefs.mention === false ? "inserted" : "mention",
+          title: target.title,
+        };
+      }
       if (op === "compare")
         return { same: false, oldRaw: list[0].raw, ...change };
       if (op === "versions") return ["1760000000000-编辑前"];

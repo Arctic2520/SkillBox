@@ -15,22 +15,39 @@
 
 | 文件 | 适合谁 |
 | --- | --- |
-| [Windows x64 安装版](https://github.com/Arctic2520/SkillBox/releases/download/v1.2.0/SkillBox-1.2.0-Setup.exe) | 在当前用户账户安装 |
-| [Windows x64 免安装版](https://github.com/Arctic2520/SkillBox/releases/download/v1.2.0/SkillBox-1.2.0-Portable.zip) | 解压后直接运行 skillbox.exe，保留同目录的 DLL 文件 |
-| [离线交互预览](https://github.com/Arctic2520/SkillBox/releases/download/v1.2.0/SkillBox-1.2.0-Demo.html) | 浏览器打开，使用虚构数据，不连接本机技能目录、对话或模型 |
-| [对应源码](https://github.com/Arctic2520/SkillBox/releases/download/v1.2.0/SkillBox-1.2.0-Source.zip) · [SHA-256 校验值](https://github.com/Arctic2520/SkillBox/releases/download/v1.2.0/SHA256SUMS.txt) | 复现构建或校验文件 |
+| [Windows x64 安装版](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SkillBox-1.3.0-Setup.exe) | 在当前用户账户安装 |
+| [Windows x64 免安装版](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SkillBox-1.3.0-Portable.zip) | 解压后直接运行 skillbox.exe，保留同目录的 DLL 文件 |
+| [离线交互预览](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SkillBox-1.3.0-Demo.html) | 浏览器打开，使用虚构数据，不连接本机技能目录、对话或模型 |
+| [对应源码](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SkillBox-1.3.0-Source.zip) · [SHA-256 校验值](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SHA256SUMS.txt) | 复现构建或校验文件 |
 
 适用于 Windows 10 / 11 x64，需要 WebView2 运行时。当前发行包未做代码签名。升级前请从系统托盘退出旧版。安装版和免安装版共用当前账户的本地设置与缓存。
 
-## 从一个任务开始
+## 把技能放进正在使用的对话
 
-例如每周都要把会议记录整理成简报，再检查数据。将 [examples](examples) 拖进 SkillBox，预览并勾选两个示例。打开“技能组合”，按顺序选择 brief-builder 和 table-check，添加一句“保留原始数字，单独列出待确认项”。
+1. 在 Codex 桌面版打开一个对话，按 **Alt + S**，在小窗输入技能名称或拼音。临时面板只认唤起它的那个窗口。
+2. 点一项技能，或者用 ↑ ↓ 选中后按 Enter。SkillBox 会回到聊天输入框末尾，保留草稿并键入指令。出现唯一且匹配的候选时，程序会尝试用 Tab 将它选成原生技能标签。**补充任务后，由你自己发送。**
+3. 常在多个对话之间切换时，点击图钉把面板留在屏幕边上。切回另一个 Codex 窗口，再选技能。若在同一窗口内切换聊天，鼠标移回面板时会重新识别。也可以直接在技能库点卡片，顶部显示目标对话。
 
-回到一个已保存的本地 Codex 对话，按 **Alt + S**，输入组合名，按 **Enter**。程序尝试在草稿末尾补入指令和提示。你可以继续补充材料，检查后自行发送。**SkillBox 不会替你按发送键。** 若仅想复制，按 Ctrl + Enter。
+| 临时调用 | 固定后连续使用 |
+| --- | --- |
+| ![临时面板](docs/screenshots/quick.png) | ![固定面板](docs/screenshots/dock.png) |
 
-![快捷面板](docs/screenshots/quick.png)
+如果想先试试，打开离线预览并点击技能卡片。右下方的模拟草稿支持切换两份独立内容。所有示例均为虚构数据，关闭页面后重置。
 
-## 1.2 带来的变化
+<details>
+<summary>查看固定面板和模拟草稿的操作示例</summary>
+
+![固定面板向独立模拟草稿追加指令](docs/screenshots/simulation.png)
+
+</details>
+
+## 1.3 的改进
+
+- **窗口可见**　顶部可以检查、刷新或临时改选目标。窗口消失、标题变化、编辑器被替换或焦点异常时停止，不自动改投其他聊天。
+- **更少打断**　正常插入通过 Windows 直接键入，无需调用复制聊天链接的快捷键。重复点击已有指令会跳过。从其他应用唤起临时面板时仅复制。
+- **更好找**　搜索支持方向键和中文输入法。主页增加“可插入”筛选，收藏、最近和组合在快捷面板中都能直接浏览。按 Ctrl + Enter 可仅复制。
+
+## 技能管理
 
 - **找得到**　按 Ctrl + K 搜索名称、拼音、标签、说明和正文。首页搜索覆盖个人目录、插件和系统来源。支持调用次数、最近使用、安装和更新时间、名称拼音、大小与自定义排序。
 - **少打几行字**　把 1 至 8 项保存为组合，附上固定任务提示。根据同轮出现记录推荐搭配。遇到同名冲突、停用或缺项时停止自动插入。
@@ -48,7 +65,7 @@
 ## 数据、权限与使用边界
 
 - 管理用户目录下的 Codex、Agents、Claude 和 Cursor 技能。Codex 系统与插件缓存可查看，缓存存在不能证明当前对话已启用。当前未扫描所有项目目录。
-- 当前对话识别面向 Windows 上的本机 Codex 桌面应用。识别会改变剪贴板，依赖宿主快捷键、本机会话索引和 Windows 可访问性接口。多个窗口时从目标窗口唤起。无法确认时请检查草稿并按提示操作。在其他应用中唤起的快捷面板会将指令粘贴回原窗口。
+- 当前对话识别支持 Windows 上的 Codex 桌面窗口，依赖 Windows UI Automation 和宿主提供的控件。判断依据是窗口、页面、标题和输入框。只在用户选择时核对草稿，不把草稿写入技能库。宿主升级、权限不一致或找不到候选时，可能只留下文字指令或停止。详情见[对话插入说明](docs/conversation.zh-CN.md)。
 - 默认在本机处理 Codex 日志，可单独启用 Claude Code 统计。设置中可清空缓存并暂停读取。应用没有遥测。远程安装、检查和更新会联网。可选模型只在你发起并确认后接收所选文档和反馈。
 - 只安装可信来源。静态提示不能证明内容安全。备份可能包含个人文件或配置，**不要把个人备份上传到公开仓库**。
 - 详见[设置、恢复与排查步骤](使用说明.md)和[测试边界](docs/research.zh-CN.md)。

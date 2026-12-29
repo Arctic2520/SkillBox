@@ -119,14 +119,18 @@ pub fn resolve(data: &Value, id: &str, bundle: &str) -> Result<Plan> {
 }
 impl Plan {
     pub fn append(&self, draft: &str) -> String {
+        self.append_with(draft, |_| false)
+    }
+    pub fn append_with(&self, draft: &str, rich: impl Fn(&str) -> bool) -> String {
         let present: BTreeSet<_> = draft
-            .split_whitespace()
-            .map(|x| x.trim_matches(|c: char| "[]()（）【】，。,:;：；".contains(c)))
+            .split(|c: char| {
+                c.is_whitespace() || "[]()（）【】，。,:;：；、！？!?《》\"‘’“”".contains(c)
+            })
             .collect();
         let mut pieces = self
             .commands
             .iter()
-            .filter(|s| !present.contains(s.as_str()))
+            .filter(|s| !present.contains(s.as_str()) && !rich(s))
             .cloned()
             .collect::<Vec<_>>();
         if !self.task.is_empty() && !draft.contains(&self.task) {
@@ -150,6 +154,9 @@ fn only_missing_commands() {
     assert_eq!(p.append(""), "$b $a 复核单位 ");
     assert_eq!(p.append("$a 请处理"), " $b 复核单位 ");
     assert_eq!(p.append("$b $a 复核单位 "), "");
+    assert_eq!(p.append("使用：$b、$a。"), " 复核单位 ");
+    assert_eq!(p.append("$ab"), " $b $a 复核单位 ");
+    assert_eq!(p.append_with("已有 $a", |s| s == "$b"), " 复核单位 ");
     assert!(resolve(&data, "", "other").is_err());
     let mut broken = data.clone();
     broken["list"][1]["blocked"] = json!(true);
