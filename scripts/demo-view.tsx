@@ -11,23 +11,53 @@ type Simulated = {
   dock?: boolean;
   target?: Destination;
   command?: string;
+  exists?: boolean;
 };
 const data = (window as any).demoWindows;
-const same = (a: string, b: string) => a.trim().split(/\s+/).includes(b.trim());
+function append(draft: string, command: string) {
+  const present = new Set(
+    draft.split(/[\s\[\]()（）【】，。,:;：；、！？!?《》"‘’“”]+/),
+  );
+  const words = command.trim().split(/\s+/);
+  const commands = [];
+  while (words[0]?.startsWith("$")) {
+    const name = words.shift()!;
+    if (!present.has(name)) commands.push(name);
+  }
+  const task = words.join(" ");
+  if (task && !draft.includes(task)) commands.push(task);
+  if (!commands.length) return draft;
+  return (
+    draft + (draft && !/\s$/.test(draft) ? " " : "") + commands.join(" ") + " "
+  );
+}
 function Demo() {
   const [showPanel, open] = React.useState(false);
   const [fixed, dock] = React.useState(false);
   const [target, change] = React.useState<Destination | null>(null);
-  const [drafts, setDraft] = React.useState<Record<string, string>>({});
+  const drafts = React.useRef<Record<string, string>>({});
+  const [value, setValue] = React.useState("");
+  const [insertion, markInsertion] = React.useReducer((n: number) => n + 1, 0);
+  function write(key: string, text: string) {
+    drafts.current[key] = text;
+    setValue(text);
+  }
   const [visible, show] = React.useState(false);
   const picker = React.useRef<HTMLDivElement>(null);
   const editor = React.useRef<HTMLTextAreaElement>(null);
+  React.useLayoutEffect(() => {
+    const input = editor.current;
+    if (!input || insertion === 0) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [insertion]);
   function next() {
     const row =
       data.items.find((r: Destination) => r.stamp !== target?.stamp) ||
       data.items[0];
     data.selected = row.stamp;
     data.rev = "m" + (Number(data.rev.slice(1)) + 1);
+    setValue(drafts.current[row.stamp] || "");
     change(row);
     show(true);
     window.dispatchEvent(new Event("focus"));
@@ -42,23 +72,11 @@ function Demo() {
           command = v.command;
         change(v.target);
         show(true);
-        setDraft((prev) => {
-          const draft = prev[key] || "";
-          const needed = command
-            .trim()
-            .split(/\s+/)
-            .filter((x) => !same(draft, x));
-          if (!needed.length) return prev;
-          return {
-            ...prev,
-            [key]:
-              draft +
-              (draft && !/\s$/.test(draft) ? " " : "") +
-              needed.join(" ") +
-              " ",
-          };
-        });
-        requestAnimationFrame(() => editor.current?.focus());
+        const current = drafts.current[key] || "";
+        const next = append(current, command);
+        v.exists = next === current;
+        write(key, next);
+        markInsertion();
       }
     };
     const toggle = (e: KeyboardEvent) => {
@@ -98,9 +116,7 @@ function Demo() {
             </button>
             <button
               title="清空这份草稿"
-              onClick={() =>
-                setDraft((old) => ({ ...old, [target.stamp]: "" }))
-              }
+              onClick={() => write(target.stamp, "")}
             >
               <Trash2 />
             </button>
@@ -112,10 +128,9 @@ function Demo() {
             aria-label="离线模拟输入框"
             ref={editor}
             placeholder="点击技能，体验追加到这份草稿。内容只保留在本页。"
-            value={drafts[target.stamp] || ""}
+            value={value}
             onChange={(e) => {
-              const value = e.currentTarget.value;
-              setDraft((old) => ({ ...old, [target.stamp]: value }));
+              write(target.stamp, e.currentTarget.value);
             }}
           />
         </div>

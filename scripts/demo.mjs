@@ -52,18 +52,15 @@ function offline() {
       const target = window.demoWindows.items.find((v) => v.stamp === a.stamp);
       if (!target || a.rev !== window.demoWindows.rev)
         return { status: "fallback", reason: "模拟窗口已变化，请重试" };
-      const command = a.command;
-      const old =
-        document.querySelector(".sim-chat span")?.textContent === target.title
-          ? document.querySelector(".sim-chat textarea")?.value || ""
-          : "";
-      const exists = command
-        .trim()
-        .split(/\s+/)
-        .every((x) => old.trim().split(/\s+/).includes(x));
-      notify({ target, command, panel: docked });
+      const request = {
+        target,
+        command: a.command,
+        panel: docked,
+        exists: false,
+      };
+      notify(request);
       return {
-        status: exists ? "exists" : "inserted",
+        status: request.exists ? "exists" : "inserted",
         title: "模拟 · " + target.title,
       };
     }

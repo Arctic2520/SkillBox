@@ -12,5 +12,5 @@
     "allowSyntheticDefaultImports": true,
     "types": ["vite/client"]
   },
-  "include": ["src"]
+  "include": ["src", "scripts/demo-view.tsx"]
 }

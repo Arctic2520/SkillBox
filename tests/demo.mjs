@@ -42,6 +42,15 @@ try {
   await first.click();
   await inputBox.waitFor();
   assert.equal(await inputBox.inputValue(), "$brief-builder ");
+  await page.keyboard.insertText("请整理调研记录");
+  assert.equal(await inputBox.inputValue(), "$brief-builder 请整理调研记录");
+  await page.getByTitle("收起模拟草稿").click();
+  await first.click();
+  assert.equal(await inputBox.inputValue(), "$brief-builder 请整理调研记录");
+  assert.equal(
+    await inputBox.evaluate((el) => el.selectionStart),
+    "$brief-builder 请整理调研记录".length,
+  );
   await inputBox.fill("保留原稿 $brief-builder ");
   await first.click();
   assert.equal(await inputBox.inputValue(), "保留原稿 $brief-builder ");
