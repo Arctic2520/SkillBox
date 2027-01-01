@@ -1,13 +1,13 @@
 {
   "name": "skillbox",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Windows desktop manager for local agent skills",
   "scripts": {
     "test": "tsc --noEmit && node --test tests/unit.test.mjs",
     "build": "vite build",
     "dev": "vite",
     "tauri": "tauri",
-    "test:ui": "node tests/ui.mjs && node tests/demo.mjs",
+    "test:ui": "node tests/ui.mjs && node tests/demo.mjs && node tests/immersion.mjs",
     "demo": "node scripts/demo.mjs"
   },
   "keywords": [],

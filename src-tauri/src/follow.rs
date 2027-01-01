@@ -1,4 +1,4 @@
-//! Remember only the identity of the last foreground Codex window.
+//! Remember only the identity of the last foreground supported window.
 //! The event hook never touches text, the clipboard or keystrokes.
 use super::*;
 use std::sync::atomic::AtomicU64;
@@ -158,12 +158,14 @@ pub fn origin(quick: bool) -> u64 {
 }
 static WATCHER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
 
-/// Only wake the watcher for the pinned palette. Do not retain UIA objects
-/// while unpinned. All COM work stays on the dedicated worker.
-fn wake_watcher() {
+/// Shared by the pinned panel and Codex wallpaper. COM stays on one worker.
+pub fn watching() -> bool {
+    DOCKED.load(Ordering::SeqCst) || wall::enabled()
+}
+pub fn wake_watcher() {
     let worker = WATCHER.get_or_init(|| {
         std::thread::spawn(|| loop {
-            if !DOCKED.load(Ordering::SeqCst) {
+            if !watching() {
                 std::thread::park();
                 continue;
             }

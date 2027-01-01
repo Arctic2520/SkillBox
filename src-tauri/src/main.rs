@@ -21,12 +21,15 @@ use windows_sys::Win32::UI::{
 };
 mod bundles;
 mod conversation;
+mod engine;
 mod files;
 mod follow;
+mod immersion;
 mod inventory;
 mod model;
 mod studio;
 mod usage;
+mod wall;
 use model::*;
 const QUICK_WIDTH: f64 = 614.;
 const QUICK_HEIGHT: f64 = 484.;
@@ -43,24 +46,40 @@ fn show(app: &AppHandle) {
         let _ = w.set_focus();
     }
 }
+fn hide_panel(h: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        ShowWindow(h, SW_HIDE);
+    }
+}
+fn dismiss(app: &AppHandle) {
+    DOCKED.store(false, Ordering::SeqCst);
+    follow::FREE.store(false, Ordering::SeqCst);
+    follow::MINI.store(false, Ordering::SeqCst);
+    follow::open(0);
+    if let Some(w) = app.get_webview_window("quick") {
+        if let Ok(h) = w.hwnd() {
+            hide_panel(h.0)
+        }
+    }
+    if let Ok(path) = app.path().app_local_data_dir() {
+        if let Ok(c) = db(&path) {
+            let _ = put(&c, "restorePanel", &json!(false));
+        }
+    }
+}
 fn quick(app: &AppHandle, from: isize, requested: Option<u64>) -> Result<()> {
     let _guard = OPENING
         .try_lock()
         .map_err(|_| anyhow::anyhow!("快捷窗口正在切换"))?;
     if let Some(w) = app.get_webview_window("quick") {
-        if w.is_visible()? {
-            if DOCKED.load(Ordering::SeqCst) && w.hwnd()?.0 as isize != from {
-                w.set_focus()?;
-                w.emit("refresh", ())?;
-                return Ok(());
-            }
-            put(
-                &db(&app.path().app_local_data_dir()?)?,
-                "restorePanel",
-                &json!(false),
-            )?;
-            DOCKED.store(false, Ordering::SeqCst);
-            w.hide()?;
+        if from != -1
+            && (unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(w.hwnd()?.0)
+            } != 0
+                || DOCKED.load(Ordering::SeqCst))
+        {
+            dismiss(app);
             return Ok(());
         }
     }
@@ -90,7 +109,6 @@ fn quick(app: &AppHandle, from: isize, requested: Option<u64>) -> Result<()> {
             .decorations(false)
             .transparent(true)
             .shadow(false)
-            .always_on_top(true)
             .skip_taskbar(true)
             .build()?
     };
@@ -99,16 +117,15 @@ fn quick(app: &AppHandle, from: isize, requested: Option<u64>) -> Result<()> {
     }
     let _ = follow::position(&w, if origin == 0 { follow::last() } else { origin });
     if restore {
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-                w.hwnd()?.0,
-                windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE,
-            );
-        }
         w.emit("refresh", ())?;
         return Ok(());
     }
-    w.show()?;
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+            w.hwnd()?.0,
+            windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW,
+        );
+    }
     w.set_focus()?;
     w.emit("refresh", ())?;
     // A newly created WebView can become focusable a frame after the window.
@@ -152,7 +169,7 @@ fn copy(app: &AppHandle, txt: &str, quick: bool) -> Result<Value> {
     arboard::Clipboard::new()?.set_text(txt.to_string())?;
     if quick && !DOCKED.load(Ordering::SeqCst) {
         if let Some(w) = app.get_webview_window("quick") {
-            w.hide()?;
+            hide_panel(w.hwnd()?.0);
         }
     }
     Ok(json!(true))
@@ -204,7 +221,18 @@ fn ai(a: &Value) -> Result<Value> {
     Ok(json!(out))
 }
 fn dispatch(app: &AppHandle, win: &tauri::WebviewWindow, op: &str, a: &Value) -> Result<Value> {
+    if win.label() == "wall" {
+        ensure!(op == "wall_config", "无权访问");
+        return Ok(wall::initial_view());
+    }
     let is_quick = win.label() == "quick";
+    if op == "close" {
+        dismiss(app);
+        return Ok(Value::Null);
+    }
+    if !is_quick && op.starts_with("cx_") {
+        return wall::command(app, op, a);
+    }
     if !is_quick && op.starts_with("studio_") {
         return studio::command(app, op, a);
     }
@@ -223,7 +251,12 @@ fn dispatch(app: &AppHandle, win: &tauri::WebviewWindow, op: &str, a: &Value) ->
             return Ok(Value::Null);
         }
         "dock" if is_quick => {
-            ensure!(win.is_visible()?, "面板已收起");
+            ensure!(
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(win.hwnd()?.0)
+                } != 0,
+                "面板已收起"
+            );
             let on = a["value"] == true;
             follow::dock(on);
             put(
@@ -297,14 +330,6 @@ fn dispatch(app: &AppHandle, win: &tauri::WebviewWindow, op: &str, a: &Value) ->
             return Ok(Value::Null);
         }
         "ai" => return ai(a),
-        "close" => {
-            put(&db, "restorePanel", &json!(false))?;
-            DOCKED.store(false, Ordering::SeqCst);
-            if let Some(w) = app.get_webview_window("quick") {
-                w.hide()?
-            }
-            return Ok(Value::Null);
-        }
         "route" => return conversation::route(app, win, &db, a),
         "open" => {
             let p = if id.is_empty() {
@@ -380,10 +405,13 @@ fn main() {
         .setup(|app| {
             use tauri::{menu::MenuBuilder, tray::TrayIconBuilder};
             follow::start(app.handle());
+            wall::start(app.handle())?;
             let menu = MenuBuilder::new(app)
                 .text("show", "打开 SkillBox")
                 .text("launch", "快捷调用    Alt + S")
-                .text("quit", "退出")
+                .text("hide-panel", "关闭跟随面板")
+                .text("stop-wall", "关闭 Codex 壁纸")
+                .text("quit", "退出 SkillBox")
                 .build()?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
@@ -393,6 +421,13 @@ fn main() {
                 .on_menu_event(|app, e| {
                     if e.id.as_ref() == "quit" {
                         app.exit(0)
+                    } else if e.id.as_ref() == "hide-panel" {
+                        dismiss(app);
+                    } else if e.id.as_ref() == "stop-wall" {
+                        let a = app.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let _ = wall::command(&a, "cx_stop", &Value::Null);
+                        });
                     } else if e.id.as_ref() == "launch" {
                         let handle = app.clone();
                         tauri::async_runtime::spawn_blocking(move || {
@@ -434,14 +469,10 @@ fn main() {
             {
                 api.prevent_close();
                 if w.label() == "quick" {
-                    if let Ok(dir) = w.app_handle().path().app_local_data_dir() {
-                        if let Ok(c) = db(&dir) {
-                            let _ = put(&c, "restorePanel", &json!(false));
-                        }
-                    }
-                    DOCKED.store(false, Ordering::SeqCst);
+                    dismiss(w.app_handle())
+                } else {
+                    let _ = w.hide();
                 }
-                let _ = w.hide();
             }
             tauri::WindowEvent::CloseRequested { .. } => w.app_handle().exit(0),
             tauri::WindowEvent::Focused(false)
@@ -458,15 +489,22 @@ fn main() {
                             .hwnd()
                             .is_ok_and(|h| h.0 != unsafe { GetForegroundWindow() })
                     {
-                        let _ = quick.hide();
+                        if let Ok(h) = quick.hwnd() {
+                            hide_panel(h.0)
+                        }
                     }
                 });
             }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![rpc, studio::media])
-        .run(tauri::generate_context!())
-        .expect("SkillBox 启动失败");
+        .build(tauri::generate_context!())
+        .expect("SkillBox 启动失败")
+        .run(|_, e| {
+            if matches!(e, tauri::RunEvent::Exit) {
+                wall::shutdown()
+            }
+        });
 }
 #[test]
 #[ignore = "read-only diagnostic against current user's files"]

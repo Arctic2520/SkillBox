@@ -114,7 +114,7 @@ const js = chunks
   .join("\n");
 if (!css || !js) throw new Error("Empty build");
 const head =
-  '<!doctype html><html lang="zh-CN" data-material="glass"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data:"><title>SkillBox 2.0 · 离线交互预览</title><style>';
+  '<!doctype html><html lang="zh-CN" data-material="glass"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data:"><title>SkillBox 2.1 · 离线交互预览</title><style>';
 const body =
   'body{margin:0}aside .setting small{font-size:0}aside .setting small:after{content:"示例数据";font-size:11px}#simulation{position:fixed;z-index:100;left:50%;top:15px;transform:translateX(-50%);background:#232956;color:white;border-radius:20px;padding:10px 22px;box-shadow:0 5px 15px #0001;max-width:75vw;white-space:normal}#simulation[hidden]{display:none}body .shell{min-width:850px}body{overflow:auto}header .launcher kbd{font-size:0}header .launcher kbd:after{content:"预览";font-size:11px}body .brand{font-size:20px;gap:6px;padding-inline:4px}body .brand img{width:32px}body .brand:after{content:"预览";white-space:nowrap;font:11px sans-serif;padding:3px 4px;border-radius:10px;color:var(--accent);background:var(--card)}</style></head><body><div id="root"></div><button id="simulation" hidden></button><script>';
 const payload =

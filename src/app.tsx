@@ -89,7 +89,7 @@ import "./features.css";
 import { Atmosphere } from "./atmosphere";
 import "./glass.css";
 import "./interaction.css";
-import {Studio,Wall,Startup} from "./studio";
+import {Studio,Wall,Startup,Decoration} from "./studio";
 import "./v2.css";
 const win = getCurrentWebviewWindow(),
   quick = win.label === "quick";
@@ -416,7 +416,10 @@ export function Quick() {
       ?.scrollIntoView({ block: "nearest" });
   }, [i, scope, q]);
   const mode=async (m:{mini?:boolean;free?:boolean})=>{await target.refresh(false,undefined,m);setTimeout(()=>inp.current?.focus(),30)};
-  if(docked&&target.result.mini)return <button className="mini-orbit" title={target.dest?.title||"展开面板"} onClick={()=>mode({mini:false})}><img src={logo}/><span><b>{host}</b><small>{target.dest?.title||"选择对话"}</small></span><ChevronUp/></button>
+  if(docked&&target.result.mini)return <div className="mini-orbit" onKeyDown={e=>{if(e.key==="Escape")rpc("close")}}>
+    <button title="展开面板" onClick={()=>mode({mini:false})}><img src={logo}/><span><b>{host}</b><small>{target.dest?.title||"选择对话"}</small></span><ChevronUp/></button>
+    <button title="关闭快捷面板 (Esc)" onClick={()=>rpc("close")}><X/></button>
+  </div>
   return (
     <div
       data-host={host}
@@ -1756,7 +1759,7 @@ function App() {
           <Settings />
           设置
           <span className="grow" />
-          <small>v2.0</small>
+          <small>v2.1</small>
         </button>
       </aside>
       <main inert={!!(x || modal)}>
@@ -2838,7 +2841,7 @@ function App() {
             ) : (
               <>
                 <p>
-                  在 Codex 窗口按 Alt + S，搜索后点击技能或按
+                  在聊天窗口按 Alt + S，搜索后点击技能或按
                   Enter。快捷面板会锁定该窗口。也可以直接切到技能库点卡片，顶部显示跟随的对话。
                 </p>
                 <p>
@@ -2913,7 +2916,7 @@ function XIcon() {
   return <X />;
 }
 createRoot(document.getElementById("root")!).render(
-  <>
+  win.label==="wall"?<Decoration/>:<>
     {!quick&&<><Atmosphere /><Wall/></>}
     {quick ? <Quick /> : <App />}
   </>,

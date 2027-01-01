@@ -185,6 +185,7 @@ export function demo() {
       rev: "q1",
       items: window.demoWindows.items.slice(0, 1),
     };
+  let cx = {};
   const walls = { items: [], startup: false };
   const calls = (window.invocations = []);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
@@ -197,6 +198,12 @@ export function demo() {
     invoke: async (cmd, { op, a } = {}) => {
       if (cmd !== "rpc") return 0;
       calls.push({ op, ...a });
+      if (op === "cx_info") return cx;
+      if (op === "cx_library") return {rows:[{group:"内置",kind:"场景",label:"晨间示例",key:"we-1",preview:false},{group:"创意工坊",kind:"视频",label:"星海示例",key:"we-2",preview:false}]};
+      if (["cx_stop","cx_standard","cx_immersive"].includes(op)){
+         cx=op==="cx_stop"?{message:"已恢复官方外观"}:{enabled:op==="cx_standard",live:op==="cx_immersive",scene:a.value,message:"离线演示 · 不会控制本机客户端"};
+         return cx;
+      }
       if (op === "studio_active") return walls.SkillBox;
       if (op === "studio_import") throw "离线演示不读取本地文件";
       if (op === "studio_apply") walls[a.target] = a.value;

@@ -13,15 +13,15 @@ SkillBox is a local Windows desktop library for agent skills. Search across sour
 3. In a Codex desktop chat, press **Alt + S**. Pick a skill or a bundle. **Enter** in the launcher attempts to append text to the draft. **Ctrl + Enter** copies only. Check the draft, add your task and send it yourself.
 4. To try the UI without installing, download the Demo HTML file from the release. It runs offline with fictional data and simulates the desktop bridge.
 
-## Desktop integrations in 2.0
+## Desktop integrations in 2.1
 
-A temporary picker stays bound to the supported chat window that opened it. The pin icon keeps the picker on screen and follows the most recently activated supported chat window. Return to the main library to check or change the destination. From 1.3.1 the pinned picker also tracks chats inside the same foreground window without pointer movement. The picker supports favorites, recent skills, groups and keyboard navigation. The [offline example](docs/screenshots/simulation.png) lets you simulate two separate drafts.
+A temporary picker stays bound to the supported chat window that opened it. Pin the picker to follow the foreground chat. It hides when you switch to another app. Close the panel or its collapsed bar with ×, Alt + S or the tray menu. Return to the main library to check or change the destination. From 1.3.1 the pinned picker also tracks chats inside the same foreground window without pointer movement. The picker supports favorites, recent skills, groups and keyboard navigation. The [offline example](docs/screenshots/simulation.png) lets you simulate two separate drafts.
 
 ![Pinned picker with fictional data](docs/screenshots/dock.png)
 
 The pinned panel docks beside the editor when space permits, or moves above or below it. Drag it for manual positioning or collapse it into a small bar. Windows sign-in startup is optional. It restores pinned mode without launching chat apps.
 
-SkillBox includes three animated landscapes and local media import. Antigravity receives a separate theme package. Choose **SkillBox · 夜航** in its appearance settings. DeepSeek Harness can load the optional background plugin for images and muted video. Keep a backup before enabling integrations. The Codex appearance remains native. No debugging port is enabled.
+SkillBox includes three animated landscapes and local media import. Antigravity receives a separate theme package. Choose **SkillBox · 夜航** in its appearance settings. DeepSeek Harness can load the optional background plugin for images and muted video. Keep a backup before enabling integrations. For Codex, standard mode adds a click-through overlay while the client is in front. It supports local scenes, media and installed Wallpaper Engine scene or video projects via a dedicated playback window. Only standard mode can resume at sign-in. Experimental immersive mode places local media inside compatible chat pages. Save work and quit Codex first. A separate launch requires explicit consent for a privileged anonymous debugging pipe. No TCP debugging port is opened. Exit and reopen Codex normally to end the debug process.
 
 ![Local wallpaper settings](docs/screenshots/studio.png)
 

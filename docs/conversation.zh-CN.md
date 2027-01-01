@@ -1,6 +1,6 @@
 # 从点击到草稿
 
-SkillBox 2.0 支持 Windows 桌面版 Codex、Antigravity 和 DeepSeek Harness。它只负责把你选择的技能写入草稿。模型是否执行、如何执行，要等你确认发送后才知道。
+SkillBox 2.1 支持 Windows 桌面版 Codex、Antigravity 和 DeepSeek Harness。它只负责把你选择的技能写入草稿。模型是否执行、如何执行，要等你确认发送后才知道。
 
 ## 哪个窗口会收到指令
 
@@ -13,7 +13,7 @@ SkillBox 2.0 支持 Windows 桌面版 Codex、Antigravity 和 DeepSeek Harness�
 
 ![目标窗口下拉框示例](screenshots/targets.png)
 
-同一 Codex 窗口里切换聊天时，Windows 未必产生切换前台窗口的事件。1.3.1 起，固定面板在 Codex 位于前台时约每 280 毫秒检查一次页面标题和编辑器可见性，并约每两秒复核完整控件标识以覆盖重名对话。实际延迟还取决于宿主刷新，关闭固定面板即停止检查。检测期间不读取草稿。若本次显示的目标与写入前核对的状态不一致，程序停止，不会自动重试。多窗口重名时，推荐从目标对话按 Alt + S。
+同一 Codex 窗口里切换聊天时，Windows 未必产生切换前台窗口的事件。1.3.1 起，固定面板在 Codex 位于前台时约每 280 毫秒检查一次页面标题和编辑器可见性，并约每两秒复核完整控件标识以覆盖重名对话。实际延迟还取决于宿主刷新，关闭固定面板后若启用了标准壁纸，仍会检查编辑器位置以避开输入区域。检测期间不读取草稿。若本次显示的目标与写入前核对的状态不一致，程序停止，不会自动重试。多窗口重名时，推荐从目标对话按 Alt + S。
 
 ## 两种写入结果
 
@@ -33,6 +33,7 @@ SkillBox 2.0 支持 Windows 桌面版 Codex、Antigravity 和 DeepSeek Harness�
 
 - [Antigravity 主题文档](https://antigravity.google/docs/themes/?tab=2-0)介绍预设。SkillBox 在 `~/.gemini/config/plugins/skillbox-scenes` 创建独立资源，保留旧预设。先切回原主题，再点恢复。移出的包保存在同级配置下的 `skillbox-backups`。
 - [DeepSeek Harness 客户端扩展](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-skill/README.md)是背景插件接入的依据。插件使用客户端已有的本地服务提供所选素材和显示参数。仅挂载装饰图层。切回原背景后停用插件，重启 DeepSeek。清单备份位于 `~/.dsh/skillbox-wall/backups`。停用后本机仍保留素材和插件文件。
+- Codex 标准壁纸仅在原窗口处于前台时显示。实验性沉浸模式需要主动确认并单独启动，详见[使用说明](../使用说明.md)。
 - [Codex 第三方外观实验](https://github.com/CCDawn/Codex-Dynamic-Skin/blob/main/windows/README.md)需要额外权限。SkillBox 不安装该工具。
 
 ## 兼容性和实测范围

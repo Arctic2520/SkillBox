@@ -15,18 +15,18 @@
 
 | 文件 | 适合谁 |
 | --- | --- |
-| [Windows x64 安装版](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SkillBox-2.0.0-Setup.exe) | 在当前用户账户安装 |
-| [Windows x64 免安装版](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SkillBox-2.0.0-Portable.zip) | 解压后直接运行 skillbox.exe，保留同目录的 DLL 文件 |
-| [离线交互预览](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SkillBox-2.0.0-Demo.html) | 浏览器打开，使用虚构数据，不连接本机技能目录、对话或模型 |
-| [对应源码](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SkillBox-2.0.0-Source.zip) · [SHA-256 校验值](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SHA256SUMS.txt) | 复现构建或校验文件 |
+| [Windows x64 安装版](https://github.com/Arctic2520/SkillBox/releases/download/v2.1.0/SkillBox-2.1.0-Setup.exe) | 在当前用户账户安装 |
+| [Windows x64 免安装版](https://github.com/Arctic2520/SkillBox/releases/download/v2.1.0/SkillBox-2.1.0-Portable.zip) | 解压后直接运行 skillbox.exe，保留同目录的 DLL 文件 |
+| [离线交互预览](https://github.com/Arctic2520/SkillBox/releases/download/v2.1.0/SkillBox-2.1.0-Demo.html) | 浏览器打开，使用虚构数据，不连接本机技能目录、对话或模型 |
+| [对应源码](https://github.com/Arctic2520/SkillBox/releases/download/v2.1.0/SkillBox-2.1.0-Source.zip) · [SHA-256 校验值](https://github.com/Arctic2520/SkillBox/releases/download/v2.1.0/SHA256SUMS.txt) | 复现构建或校验文件 |
 
 适用于 Windows 10 / 11 x64，需要 WebView2 运行时。当前发行包未做代码签名。升级前请从系统托盘退出旧版。安装版和免安装版共用当前账户的本地设置与缓存。
 
-## 2.0 的客户端支持
+## 2.1 的客户端支持
 
 | Windows 桌面应用 | 点击技能 | 外观 |
 | --- | --- | --- |
-| Codex | `$技能名`、原生候选与组合 | 沿用官方设置，实验入口仅打开说明 |
+| Codex | `$技能名`、原生候选与组合 | 标准模式跟随原窗口，沉浸模式在聊天页面内分层（实验） |
 | Antigravity | `/技能名` 文本 | 生成独立主题包，在外观设置中选择「SkillBox · 夜航」 |
 | DeepSeek Harness | `/技能名` 文本 | 本地背景插件，支持内置场景、图像和循环视频 |
 | SkillBox | 搜索与整理各来源 | 三套动态场景、本地素材、强度与高斯模糊 |
@@ -35,7 +35,17 @@
 
 ![动态壁纸预览](docs/screenshots/studio.png)
 
-设置中可选登录 Windows 后静默启动并恢复已固定面板。各客户端独立保存外观，重启后无需手动打开 SkillBox。首次启用主题、背景插件及恢复步骤见[使用说明](使用说明.md)。
+设置中可选登录 Windows 后静默启动并恢复已固定面板。固定面板只在受支持的客户端或面板本身位于前台时显示。用浮条上的 ×、面板内 Esc、再次按 Alt + S 或托盘菜单关闭，登录后也会保持关闭。首次启用主题、背景插件及恢复步骤见[使用说明](使用说明.md)。
+
+### 在 Codex 使用动态壁纸
+
+打开 **动态壁纸 → Codex**，选择素材和强度，再点击应用。
+
+- **标准模式** 通过独立的透明窗口叠加轻量装饰，鼠标可以穿透，切走或最小化时隐藏。识别到编辑框时避开输入区，否则保留下方四分之一。标准模式支持登录后恢复。
+- **Wallpaper Engine** 在标准模式中使用。安装 Steam 版后，可按名称、来源或类型搜索已下载的场景和视频。播放使用引擎的独立窗口，退出时只关闭 SkillBox 创建的播放窗口。不会分发引擎或创意工坊素材。启动引擎可能恢复原有桌面播放。
+- **沉浸模式（实验）** 支持内置场景和本地素材。先保存工作并完全退出 Codex，再从 SkillBox 确认启动。匿名调试管道具有高权限，不监听 TCP 端口，不附加到已有客户端，不随系统自动启动。页面结构和媒体策略可能影响效果。选「断开并移除背景」后，退出 Codex 并正常重开可彻底结束调试进程。
+
+![Codex 壁纸设置和效果示意](docs/screenshots/codex.png)
 
 ## 把技能放进正在使用的对话
 

@@ -116,7 +116,7 @@ fn detect(data: &[u8]) -> Result<&'static str> {
 fn library(base: &Path) -> PathBuf {
     base.join("wallpapers")
 }
-fn read_asset(base: &Path, key: &str) -> Result<(Vec<u8>, String)> {
+pub fn read_asset(base: &Path, key: &str) -> Result<(Vec<u8>, String)> {
     if let Some((_, bytes)) = STREAMS.iter().find(|(name, _)| *name == key) {
         return Ok((bytes.to_vec(), "svg".into()));
     }
@@ -142,10 +142,13 @@ pub async fn media(
     window: tauri::WebviewWindow,
     key: String,
 ) -> std::result::Result<tauri::ipc::Response, String> {
-    if window.label() != "main" {
-        return Err("仅允许主窗口预览".into());
+    if window.label() != "main" && !(window.label() == "wall" && wall::current()["key"] == key) {
+        return Err("无权读取媒体".into());
     }
     tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        if key.starts_with("we-") {
+            return Ok(tauri::ipc::Response::new(engine::preview(&key)?));
+        }
         let (data, _) = read_asset(&app.path().app_local_data_dir()?, &key)?;
         Ok(tauri::ipc::Response::new(data))
     })
@@ -232,7 +235,7 @@ fn dsh_plugin(enabled: bool) -> Result<()> {
     }
     Ok(())
 }
-fn config(v: &Value) -> Result<Value> {
+pub fn config(v: &Value) -> Result<Value> {
     let k = text(&v["key"]);
     let opacity = v["opacity"].as_u64().unwrap_or(58).clamp(5, 95);
     let blur = v["blur"].as_u64().unwrap_or(0).min(24);

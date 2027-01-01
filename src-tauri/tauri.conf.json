@@ -1,6 +1,6 @@
 {
   "productName": "SkillBox",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "local.skillbox.manager",
   "build": {
     "frontendDist": "../dist",
@@ -25,6 +25,11 @@
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:",
       "capabilities": [
+        {
+          "identifier": "decoration",
+          "windows": ["wall"],
+          "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+        },
         {
           "identifier": "shell",
           "windows": [

@@ -342,6 +342,9 @@ impl Observed {
 }
 fn align(t: &Snapshot) {
     if let Ok(r) = unsafe { t.edit.CurrentBoundingRectangle() } {
+        if t.host == "Codex" {
+            wall::editor(t.key, [r.left, r.top, r.right, r.bottom]);
+        }
         let _ = follow::align([r.left, r.top, r.right, r.bottom]);
     }
 }
@@ -350,9 +353,9 @@ pub(super) fn watch_document() -> Result<()> {
     let mut previous = Observed::default();
     let mut cached: Option<Snapshot> = None;
     let mut checked = std::time::Instant::now();
-    while DOCKED.load(Ordering::SeqCst) {
+    while follow::watching() {
         std::thread::park_timeout(Duration::from_millis(280));
-        if !DOCKED.load(Ordering::SeqCst) {
+        if !follow::watching() {
             break;
         }
         let w = unsafe { GetForegroundWindow() };
@@ -361,6 +364,10 @@ pub(super) fn watch_document() -> Result<()> {
             cached = None;
             continue;
         };
+        if !DOCKED.load(Ordering::SeqCst) && follow::host(key) != Some("Codex") {
+            cached = None;
+            continue;
+        }
         if checked.elapsed() < Duration::from_secs(2)
             && cached
                 .as_ref()
@@ -942,7 +949,9 @@ pub fn route(
             && result["status"] != "fallback"
             && follow::revision(true) == text(&a["rev"])
         {
-            let _ = win.hide();
+            if let Ok(h) = win.hwnd() {
+                hide_panel(h.0)
+            }
         }
     }
     Ok(result)
