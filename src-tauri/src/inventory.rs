@@ -66,7 +66,7 @@ impl Config {
         out
     }
     pub fn disabled(&self, name: &str, file: &Path, platform: &str) -> bool {
-        if matches!(platform, "Claude" | "Cursor") {
+        if matches!(platform, "Claude" | "Cursor" | "Antigravity" | "DeepSeek") {
             return false;
         }
         if platform.starts_with("插件·") {

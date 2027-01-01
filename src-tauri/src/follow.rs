@@ -19,14 +19,31 @@ static REV: AtomicU64 = AtomicU64::new(0);
 static LAUNCH: AtomicU64 = AtomicU64::new(0);
 static ORIGIN: AtomicU64 = AtomicU64::new(0);
 pub const COPY_ONLY: u64 = u64::MAX;
-pub fn recognized_app(path: &str) -> bool {
+pub fn identify(path: &str) -> Option<&'static str> {
     let lower = path.to_lowercase();
-    (lower.contains("\\windowsapps\\openai.codex_")
+    if (lower.contains("\\windowsapps\\openai.codex_")
         && (lower.ends_with("\\app\\chatgpt.exe") || lower.ends_with("\\app\\codex.exe")))
         || lower.ends_with("\\codex\\codex.exe")
+    {
+        Some("Codex")
+    } else if lower.ends_with("\\antigravity\\antigravity.exe") {
+        Some("Antigravity")
+    } else if lower.ends_with("\\deepseek harness\\deepseek harness.exe") {
+        Some("DeepSeek")
+    } else {
+        None
+    }
+}
+pub fn host(key: u64) -> Option<&'static str> {
+    info(handle(key))
+        .filter(|(id, _)| *id == key)
+        .map(|(_, host)| host)
+}
+pub fn identity(w: HWND) -> Option<u64> {
+    info(w).map(|v| v.0)
 }
 /// HWND values are 32-bit even for 64-bit Windows processes. Include PID for reuse.
-pub fn identity(w: HWND) -> Option<u64> {
+fn info(w: HWND) -> Option<(u64, &'static str)> {
     unsafe {
         if w.is_null()
             || IsWindowVisible(w) == 0
@@ -51,9 +68,10 @@ pub fn identity(w: HWND) -> Option<u64> {
         let mut len = path.len() as u32;
         let ok = QueryFullProcessImageNameW(p, 0, path.as_mut_ptr(), &mut len);
         CloseHandle(p);
-        if ok == 0 || !recognized_app(&String::from_utf16_lossy(&path[..len as usize])) {
+        if ok == 0 {
             return None;
         }
+        let product = identify(&String::from_utf16_lossy(&path[..len as usize]))?;
         let mut cloaked = 0u32;
         let _ = DwmGetWindowAttribute(
             w,
@@ -61,7 +79,10 @@ pub fn identity(w: HWND) -> Option<u64> {
             (&mut cloaked as *mut u32).cast(),
             4,
         );
-        (cloaked == 0).then_some((u64::from(pid) << 32) | u64::from(w as usize as u32))
+        (cloaked == 0).then_some((
+            (u64::from(pid) << 32) | u64::from(w as usize as u32),
+            product,
+        ))
     }
 }
 pub fn handle(key: u64) -> HWND {
@@ -135,13 +156,49 @@ pub fn origin(quick: bool) -> u64 {
         0
     }
 }
+static WATCHER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+
+/// Only wake the watcher for the pinned palette. Do not retain UIA objects
+/// while unpinned. All COM work stays on the dedicated worker.
+fn wake_watcher() {
+    let worker = WATCHER.get_or_init(|| {
+        std::thread::spawn(|| loop {
+            if !DOCKED.load(Ordering::SeqCst) {
+                std::thread::park();
+                continue;
+            }
+            if conversation::watch_document().is_err() {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        })
+        .thread()
+        .clone()
+    });
+    worker.unpark();
+}
+
+pub fn changed(key: u64, rev: &str) {
+    let w = handle(key);
+    if DOCKED.load(Ordering::SeqCst)
+        && revision(true) == rev
+        && unsafe { GetForegroundWindow() } == w
+    {
+        remember(w);
+    }
+}
+
 pub fn dock(on: bool) {
+    FREE.store(false, Ordering::SeqCst);
+    MINI.store(false, Ordering::SeqCst);
     let previous = origin(true);
     if on && valid(previous) {
         LAST.store(previous, Ordering::SeqCst);
     }
     open(if on { 0 } else { last() });
     DOCKED.store(on, Ordering::SeqCst);
+    if on {
+        wake_watcher();
+    }
 }
 pub fn revision(quick: bool) -> String {
     if quick && DOCKED.load(Ordering::SeqCst) {
@@ -169,10 +226,106 @@ pub fn select(keys: &[u64], pinned: u64, last: u64, visible: usize) -> Option<u6
         _ => None,
     }
 }
+pub static FREE: AtomicBool = AtomicBool::new(false);
+pub static MINI: AtomicBool = AtomicBool::new(false);
+fn dimensions() -> (f64, f64) {
+    if MINI.load(Ordering::SeqCst) {
+        (212., 56.)
+    } else {
+        (352., 404.)
+    }
+}
+fn place(anchor: [i32; 4], work: [i32; 4], size: [i32; 2], gap: i32) -> (i32, i32) {
+    let [l, t, r, b] = anchor;
+    let [x, y, right, bottom] = work;
+    let [w, h] = size;
+    let maxx = (right - w - gap).max(x + gap);
+    let maxy = (bottom - h - gap).max(y + gap);
+    let (px, py) = if r + gap <= maxx {
+        (r + gap, b - h)
+    } else if l - w - gap >= x + gap {
+        (l - w - gap, b - h)
+    } else if t - gap - h >= y + gap || bottom - b < t - y {
+        (r - w, t - gap - h)
+    } else {
+        (r - w, b + gap * 3)
+    };
+    (px.clamp(x + gap, maxx), py.clamp(y + gap, maxy))
+}
+pub fn align(rect: [i32; 4]) -> Result<()> {
+    if !DOCKED.load(Ordering::SeqCst) || FREE.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let Some(win) = NOTIFY.get().and_then(|a| a.get_webview_window("quick")) else {
+        return Ok(());
+    };
+    let [l, t, r, b] = rect;
+    if r <= l || b <= t {
+        return Ok(());
+    }
+    let Some(m) = win.monitor_from_point(((l + r) / 2).into(), ((t + b) / 2).into())? else {
+        return Ok(());
+    };
+    let a = m.work_area();
+    let px = |n: f64| (n * m.scale_factor()).round() as i32;
+    let (cw, ch) = dimensions();
+    let (width, height) = (px(cw), px(ch));
+    let (x, y) = place(
+        rect,
+        [
+            a.position.x,
+            a.position.y,
+            a.position.x + a.size.width as i32,
+            a.position.y + a.size.height as i32,
+        ],
+        [width, height],
+        px(16.),
+    );
+    unsafe {
+        let h = win.hwnd()?.0;
+        let mut old = RECT::default();
+        GetWindowRect(h, &mut old);
+        if (
+            old.left,
+            old.top,
+            old.right - old.left,
+            old.bottom - old.top,
+        ) != (x, y, width, height)
+            && DOCKED.load(Ordering::SeqCst)
+            && !FREE.load(Ordering::SeqCst)
+        {
+            SetWindowPos(
+                h,
+                std::ptr::null_mut(),
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+    Ok(())
+}
+#[test]
+fn dock_bounds() {
+    assert_eq!(
+        place([420, 700, 930, 750], [0, 0, 1440, 850], [352, 404], 16),
+        (946, 346)
+    );
+    assert_eq!(
+        place([-990, 800, -180, 860], [-1440, 0, 0, 1150], [352, 404], 16),
+        (-1358, 456)
+    );
+    assert_eq!(
+        place([60, 660, 960, 698], [0, 0, 1024, 720], [352, 404], 16),
+        (608, 240)
+    );
+}
 pub fn position(w: &tauri::WebviewWindow, key: u64) -> Result<()> {
     let docked = DOCKED.load(Ordering::SeqCst);
     let (cw, ch) = if docked {
-        (410., 552.)
+        dimensions()
     } else {
         (QUICK_WIDTH, QUICK_HEIGHT)
     };
@@ -220,8 +373,18 @@ fn focus_and_multitasking() {
     assert_eq!(select(&[2], 0, 1, 1), None);
     assert_eq!(select(&[2], 1, 2, 1), None);
     assert_eq!(select(&[2], COPY_ONLY, 2, 1), None);
-    assert!(recognized_app(
-        r"C:\Program Files\WindowsApps\OpenAI.Codex_1.0_x64__xxx\app\ChatGPT.exe"
-    ));
-    assert!(!recognized_app(r"C:\ChatGPT.exe"));
+    assert!(
+        identify(r"C:\Program Files\WindowsApps\OpenAI.Codex_1.0_x64__xxx\app\ChatGPT.exe")
+            .is_some()
+    );
+    assert!(identify(r"C:\ChatGPT.exe").is_none());
+    assert_eq!(
+        identify(r"C:\Programs\Antigravity\Antigravity.exe"),
+        Some("Antigravity")
+    );
+    assert_eq!(
+        identify(r"D:\Programs\DeepSeek Harness\DeepSeek Harness.exe"),
+        Some("DeepSeek")
+    );
+    assert_eq!(identify(r"C:\Other\Antigravity.exe"), None);
 }

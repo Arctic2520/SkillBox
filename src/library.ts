@@ -63,7 +63,14 @@ export const available = (x: any) =>
   !x.blocked &&
   !x.error &&
   !["Claude", "Cursor"].includes(x.platform);
-export const routable = (x: any) => available(x) && !x.ambiguous;
+export const routable = (x: any) => available(x) && !x.ambiguous && x.compatible !== false;
+export function forClient(items:any[],host="Codex"){
+ const slash=host==="Antigravity"||host==="DeepSeek";
+ const enabled=(x:any)=>available(x)&&(x.platform==="Agents"||(slash?x.platform===host:!["Antigravity","DeepSeek"].includes(x.platform)));
+ const names=new Map<string,number>();
+ for(const x of items) if(enabled(x)) names.set(x.name.toLowerCase(),(names.get(x.name.toLowerCase())||0)+1);
+ return items.map(x=>({...x,compatible:enabled(x),ambiguous:(names.get(x.name.toLowerCase())||0)>1, command: ((x.platform==="Agents"?slash:["Antigravity","DeepSeek"].includes(x.platform))?"/":"$")+x.name+" "}));
+}
 const aliases: [RegExp, string, string, number, number][] = [
   [/docx|word\b|document/i, "Word 文档", "文档处理", 2, 1],
   [/ppt|slides?|presentat/i, "PPT 演示", "演示设计", 3, 3],
@@ -101,7 +108,7 @@ function describe(x: any, i: number) {
 }
 export const eventKey = (r: Evidence) => r[5] + ":" + r[0];
 const key = (x: any) =>
-  (["Claude", "Cursor"].includes(x.platform) ? x.platform : "Codex") +
+  (["Claude", "Cursor","Antigravity","DeepSeek"].includes(x.platform) ? x.platform : "Codex") +
   ":" +
   x.name.toLowerCase();
 function index(hay: string, body: string, title: string) {
@@ -167,7 +174,7 @@ export function Data(
   });
 }
 const tokens = (q: string) =>
-  q.trim().toLowerCase().replace(/^\$/, "").split(/\s+/).filter(Boolean);
+  q.trim().toLowerCase().replace(/^[\/$]/, "").split(/\s+/).filter(Boolean);
 export function rank(x: any, q: string) {
   let total = 0;
   for (const word of tokens(q)) {
@@ -199,7 +206,7 @@ export function frequent(a: any, b: any) {
 }
 export function bundleEntry(b: Bundle, items: any[]) {
   const members = b.ids.map((id) => items.find((v) => v.id === id));
-  const missing = b.ids.filter((_, i) => !routable(members[i]));
+  const missing = b.ids.filter((_, i) => !routable(members[i])||members[i]?.command?.startsWith("/"));
   const label = members
     .map((x, i) => (x ? "$" + x.name : "[" + b.ids[i] + "]"))
     .join(" ");

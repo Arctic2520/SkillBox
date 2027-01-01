@@ -1,4 +1,4 @@
-//! Draft-only input in the verified, visible Codex desktop composer.
+//! Draft-only input in the verified, visible desktop composer.
 //! No session databases or clipboard are used for routing.
 use super::*;
 use std::thread::sleep;
@@ -112,9 +112,59 @@ fn composer_label(class: &str, name: &str) -> bool {
             .iter()
             .any(|v| lower.contains(v)))
 }
-fn eligible(edit: &Element) -> Result<bool> {
+fn editor_matches(host: &str, class: &str, label: &str) -> bool {
+    let lower = label.trim().to_lowercase();
+    match host {
+        "Antigravity" => {
+            (lower.starts_with("消息输入框")
+                || lower.starts_with("message input")
+                || lower.starts_with("chat input"))
+                && class.contains("cursor-text")
+        }
+        "DeepSeek" => {
+            class.split_whitespace().any(|x| x.ends_with("_input"))
+                && [
+                    "描述你想要构建的内容",
+                    "describe what you want to build",
+                    "发消息",
+                    "发送消息",
+                    "send a message",
+                    "message",
+                    "type a message",
+                ]
+                .iter()
+                .any(|s| lower.starts_with(s))
+        }
+        "Codex" => composer_label(class, label),
+        _ => false,
+    }
+}
+fn local_page(host: &str, url: &str) -> bool {
+    match host {
+        "Antigravity" => reqwest::Url::parse(url).is_ok_and(|u| {
+            u.scheme() == "http"
+                && matches!(u.host_str(), Some("127.0.0.1" | "localhost"))
+                && u.port().is_some()
+                && u.username().is_empty()
+                && u.password().is_none()
+        }),
+        "DeepSeek" => url.starts_with("dsh-app://app/"),
+        "Codex" => {
+            url.starts_with("app://")
+                || url.starts_with("codex://")
+                || url.starts_with("chatgpt://")
+        }
+        _ => false,
+    }
+}
+fn eligible(edit: &Element, host: &str) -> Result<bool> {
     unsafe {
-        if edit.CurrentControlType()? != UIA_EditControlTypeId
+        if edit.CurrentControlType()?
+            != (if host == "Antigravity" {
+                UIA_ComboBoxControlTypeId
+            } else {
+                UIA_EditControlTypeId
+            })
             || !edit.CurrentIsEnabled()?.as_bool()
             || edit.CurrentIsPassword()?.as_bool()
             || edit.CurrentIsOffscreen()?.as_bool()
@@ -128,7 +178,7 @@ fn eligible(edit: &Element) -> Result<bool> {
             edit.CurrentClassName()?,
             edit.CurrentAutomationId()?
         );
-        if !composer_label(&class, &label) {
+        if !editor_matches(host, &class, &label) {
             return Ok(false);
         }
         if let Ok(p) = edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
@@ -140,7 +190,7 @@ fn eligible(edit: &Element) -> Result<bool> {
     }
 }
 // Reject nested web pages even if they also have a ProseMirror.
-fn context(ui: &Ui, root: &Element, edit: &Element) -> Result<(Element, Vec<i32>)> {
+fn context(ui: &Ui, root: &Element, edit: &Element, host: &str) -> Result<(Element, Vec<i32>)> {
     let mut thread = None;
     let mut doc = None;
     let mut curr = edit.clone();
@@ -150,36 +200,36 @@ fn context(ui: &Ui, root: &Element, edit: &Element) -> Result<(Element, Vec<i32>
             curr = walk.GetParentElement(&curr)?;
             if ui.CompareElements(&curr, root)?.as_bool() {
                 return Ok((
-                    doc.context("无法核对 Codex 页面")?,
-                    thread.context("请打开 Codex 对话")?,
+                    doc.context("无法核对应用页面")?,
+                    thread.context("请打开聊天页面")?,
                 ));
             }
             let cls = curr.CurrentClassName()?.to_string();
             if curr.CurrentControlType()? == UIA_DocumentControlTypeId {
                 ensure!(doc.is_none(), "无法向嵌套页面插入");
-                if let Ok(p) =
-                    curr.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-                {
-                    let url = p.CurrentValue()?.to_string();
-                    ensure!(
-                        url.is_empty()
-                            || url.starts_with("app://")
-                            || url.starts_with("codex://")
-                            || url.starts_with("chatgpt://"),
-                        "当前是网页，无法插入"
-                    );
-                }
+                let url = curr
+                    .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)?
+                    .CurrentValue()?
+                    .to_string();
+                ensure!(local_page(host, &url), "当前页面不受支持");
                 doc = Some(curr.clone());
             }
             if thread.is_none()
-                && [
-                    "thread-scroll-container",
-                    "thread-composer",
-                    "thread-floating-content",
-                    "thread-scroll-layout",
-                ]
-                .iter()
-                .any(|v| cls.contains(v))
+                && match host {
+                    "Antigravity" => {
+                        cls.contains("isolate") && cls.contains("flex-col")
+                            || cls.contains("theme-standalone")
+                    }
+                    "DeepSeek" => cls.split_whitespace().any(|x| x.ends_with("_card")),
+                    _ => [
+                        "thread-scroll-container",
+                        "thread-composer",
+                        "thread-floating-content",
+                        "thread-scroll-layout",
+                    ]
+                    .iter()
+                    .any(|v| cls.contains(v)),
+                }
             {
                 thread = Some(runtime_id(&curr)?);
             }
@@ -210,24 +260,33 @@ fn display(title: &str) -> String {
 }
 struct Snapshot {
     key: u64,
+    host: &'static str,
     edit: Element,
     doc: Element,
     title: String,
     stamp: String,
 }
 fn snapshot(ui: &Ui, key: u64) -> Result<Snapshot> {
-    ensure!(follow::valid(key), "Codex 窗口已关闭或最小化");
+    let host = follow::host(key).context("聊天窗口已关闭或最小化")?;
     unsafe {
         let root = ui.ElementFromHandle(UiHwnd(follow::handle(key)))?;
-        let edits = controls(ui, &root, UIA_EditControlTypeId)?;
+        let edits = controls(
+            ui,
+            &root,
+            if host == "Antigravity" {
+                UIA_ComboBoxControlTypeId
+            } else {
+                UIA_EditControlTypeId
+            },
+        )?;
         let mut picked = None;
         ensure!(edits.Length()? <= 64, "当前窗口内的输入框过多");
         for i in 0..edits.Length()? {
             let edit = edits.GetElement(i)?;
-            if !eligible(&edit)? {
+            if !eligible(&edit, host)? {
                 continue;
             }
-            let Ok((doc, scope)) = context(ui, &root, &edit) else {
+            let Ok((doc, scope)) = context(ui, &root, &edit, host) else {
                 continue;
             };
             ensure!(
@@ -235,17 +294,101 @@ fn snapshot(ui: &Ui, key: u64) -> Result<Snapshot> {
                 "当前窗口有多个对话输入框，请先收起侧边对话"
             );
             let name = doc.CurrentName()?.to_string();
-            let stamp = signature(key, &runtime_id(&doc)?, &scope, &runtime_id(&edit)?, &name);
+            let url = doc
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)?
+                .CurrentValue()?
+                .to_string();
+            let stamp = signature(
+                key,
+                &runtime_id(&doc)?,
+                &scope,
+                &runtime_id(&edit)?,
+                &format!("{host}/{name}/{url}"),
+            );
             picked = Some(Snapshot {
                 key,
+                host,
                 edit,
                 doc,
                 title: display(&name),
                 stamp,
             });
         }
-        picked.context("未找到可用的 Codex 聊天输入框")
+        picked.context("未找到可用的聊天输入框")
     }
+}
+// A foreground event alone cannot observe navigation inside an Electron window.
+// Check the cached document and composer cheaply. Re-resolve the full identity
+// periodically for same-title chats whose old controls remain accessible.
+fn still_current(t: &Snapshot) -> bool {
+    unsafe {
+        t.doc
+            .CurrentName()
+            .is_ok_and(|n| display(&n.to_string()) == t.title)
+            && t.edit.CurrentIsOffscreen().is_ok_and(|v| !v.as_bool())
+    }
+}
+#[derive(Default)]
+struct Observed(Option<(u64, Option<String>)>);
+impl Observed {
+    fn changed(&mut self, key: u64, stamp: Option<String>) -> bool {
+        let next = (key, stamp);
+        if self.0.as_ref() == Some(&next) {
+            return false;
+        }
+        self.0 = Some(next);
+        true
+    }
+}
+fn align(t: &Snapshot) {
+    if let Ok(r) = unsafe { t.edit.CurrentBoundingRectangle() } {
+        let _ = follow::align([r.left, r.top, r.right, r.bottom]);
+    }
+}
+pub(super) fn watch_document() -> Result<()> {
+    let (_com, ui) = automation()?;
+    let mut previous = Observed::default();
+    let mut cached: Option<Snapshot> = None;
+    let mut checked = std::time::Instant::now();
+    while DOCKED.load(Ordering::SeqCst) {
+        std::thread::park_timeout(Duration::from_millis(280));
+        if !DOCKED.load(Ordering::SeqCst) {
+            break;
+        }
+        let w = unsafe { GetForegroundWindow() };
+        let rev = follow::revision(true);
+        let Some(key) = follow::identity(w) else {
+            cached = None;
+            continue;
+        };
+        if checked.elapsed() < Duration::from_secs(2)
+            && cached
+                .as_ref()
+                .is_some_and(|t| t.key == key && still_current(t))
+        {
+            if let Some(t) = &cached {
+                align(t);
+            }
+            continue;
+        }
+        cached = snapshot(&ui, key).ok();
+        checked = std::time::Instant::now();
+        if unsafe { GetForegroundWindow() } != w || rev != follow::revision(true) {
+            cached = None;
+            continue;
+        }
+        if let Some(t) = &cached {
+            align(t);
+        }
+        let stamp = cached.as_ref().map(|t| t.stamp.clone());
+        if previous.changed(key, stamp) || follow::last() != key {
+            follow::changed(key, &rev);
+        }
+        if cached.is_none() {
+            std::thread::park_timeout(Duration::from_millis(450));
+        }
+    }
+    Ok(())
 }
 fn candidate_list(ui: &Ui, pin: u64) -> (usize, Vec<Snapshot>) {
     let keys = follow::windows();
@@ -267,40 +410,50 @@ pub fn resolve_key(stamp: &str, rev: &str) -> Result<u64> {
         .map(|t| t.key)
         .context("原对话已变化，请重新选择")
 }
-pub fn destinations(quick: bool) -> Result<Value> {
+pub fn destinations(quick: bool, all: bool) -> Result<Value> {
     let rev = follow::revision(quick);
     let pin = follow::origin(quick);
     if pin == follow::COPY_ONLY {
         return Ok(
-            json!({"rev":rev,"items":[],"copyOnly":true,"reason":"请在 Codex 里按 Alt + S，当前只复制指令"}),
+            json!({"rev":rev,"items":[],"copyOnly":true,"reason":"请在支持的聊天里按 Alt + S，当前只复制指令"}),
         );
     }
     let (_com, ui) = automation()?;
-    let (visible, list) = candidate_list(&ui, pin);
+    let focus = if quick && !all && pin == 0 {
+        follow::last()
+    } else {
+        pin
+    };
+    let (visible, list) = candidate_list(&ui, focus);
     let keys: Vec<_> = list.iter().map(|s| s.key).collect();
     let chosen = follow::select(&keys, pin, follow::last(), visible);
     let selected = list
         .iter()
         .find(|s| Some(s.key) == chosen)
         .map(|s| s.stamp.clone());
+    if quick && DOCKED.load(Ordering::SeqCst) {
+        if let Some(t) = list.iter().find(|t| Some(t.key) == chosen) {
+            align(t);
+        }
+    }
     let items: Vec<_> = list
         .iter()
         .enumerate()
-        .map(|(n, s)| json!({"stamp":s.stamp,"title":s.title,"slot":n+1}))
+        .map(|(n, s)| json!({"stamp":s.stamp,"title":s.title,"host":s.host,"window":hash(&s.key.to_le_bytes()),"slot":n+1}))
         .collect();
     let reason = if chosen.is_some() {
         ""
     } else if pin != 0 {
-        "唤起面板的对话已不可用，请回到 Codex 重试"
+        "唤起面板的对话已不可用，请回到目标应用重试"
     } else if visible == 0 {
-        "请打开 Codex 对话并保持窗口可见"
+        "请打开 Codex、Antigravity 或 DeepSeek 对话"
     } else if list.is_empty() {
         "未识别到输入框，请打开聊天页面后刷新"
     } else {
         "请先选择对话，或从目标窗口按 Alt + S"
     };
     Ok(
-        json!({"rev":rev,"items":items,"selected":selected,"pinned":pin!=0,"docked":quick&&DOCKED.load(Ordering::SeqCst),"reason":reason}),
+        json!({"rev":rev,"items":items,"selected":selected,"pinned":pin!=0,"free":follow::FREE.load(Ordering::SeqCst),"mini":follow::MINI.load(Ordering::SeqCst),"docked":quick&&DOCKED.load(Ordering::SeqCst),"reason":reason}),
     )
 }
 pub fn command(name: &str) -> Result<String> {
@@ -341,7 +494,7 @@ fn focused(ui: &Ui, target: &Snapshot) -> Result<()> {
     unsafe {
         ensure!(
             follow::valid(target.key)
-                && eligible(&target.edit)?
+                && eligible(&target.edit, target.host)?
                 && target.edit.CurrentHasKeyboardFocus()?.as_bool()
                 && ui
                     .CompareElements(&target.edit, &ui.GetFocusedElement()?)?
@@ -354,15 +507,29 @@ fn focused(ui: &Ui, target: &Snapshot) -> Result<()> {
 fn text_pattern(edit: &Element) -> Result<IUIAutomationTextPattern> {
     Ok(unsafe { edit.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }?)
 }
-fn read_text(edit: &Element) -> Result<String> {
-    let result = unsafe { text_pattern(edit)?.DocumentRange()?.GetText(100_000)? }.to_string();
+fn read_text(target: &Snapshot) -> Result<String> {
+    // On empty Chromium comboboxes TextPattern can expose the placeholder or an object marker.
+    let result = unsafe {
+        if target.host == "Codex" {
+            text_pattern(&target.edit)?
+                .DocumentRange()?
+                .GetText(100_000)?
+        } else {
+            target
+                .edit
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)?
+                .CurrentValue()?
+        }
+    }
+    .to_string();
     ensure!(
         result.encode_utf16().count() < 100_000,
         "草稿过长，无法可靠核对"
     );
     Ok(result)
 }
-fn collapsed(edit: &Element) -> Result<()> {
+fn collapsed(target: &Snapshot) -> Result<()> {
+    let edit = &target.edit;
     unsafe {
         let p = text_pattern(edit)?;
         let ranges = p.GetSelection()?;
@@ -376,6 +543,9 @@ fn collapsed(edit: &Element) -> Result<()> {
             )? == 0,
             "草稿仍有选中文字，已停止"
         );
+        if target.host != "Codex" && read_text(target)?.is_empty() {
+            return Ok(());
+        }
         let tail = p.DocumentRange()?;
         tail.MoveEndpointByRange(
             TextPatternRangeEndpoint_Start,
@@ -568,7 +738,7 @@ fn recognize(
     for millis in [55, 90, 140, 170] {
         sleep(Duration::from_millis(millis));
         focused(ui, target)?;
-        let after = read_text(&target.edit)?;
+        let after = read_text(target)?;
         if !plain_matches(before, payload, &after) {
             continue;
         }
@@ -576,11 +746,11 @@ fn recognize(
             continue;
         }
         same(ui, target)?;
-        collapsed(&target.edit)?;
-        if !suggestion(ui, target, mention)? || read_text(&target.edit)? != after {
+        collapsed(target)?;
+        if !suggestion(ui, target, mention)? || read_text(target)? != after {
             return Ok("attempted");
         }
-        collapsed(&target.edit)?;
+        collapsed(target)?;
         focused(ui, target)?;
         let tab = [packet(VK_TAB, 0, 0), packet(VK_TAB, 0, KEYEVENTF_KEYUP)];
         if send(w, &tab)? != tab.len() {
@@ -589,7 +759,7 @@ fn recognize(
         for _ in 0..8 {
             sleep(Duration::from_millis(45));
             focused(ui, target)?;
-            let now = read_text(&target.edit)?;
+            let now = read_text(target)?;
             if let Some(tail) = now.strip_prefix(visible_text(before).trim_end()) {
                 if mention.present(tail) {
                     return Ok("mention");
@@ -601,9 +771,9 @@ fn recognize(
     // A text-only Skill reference remains usable. Add a separating space only
     // after rechecking the exact expected contents and the caret.
     same(ui, target)?;
-    collapsed(&target.edit)?;
+    collapsed(target)?;
     ensure!(
-        plain_matches(before, payload, &read_text(&target.edit)?),
+        plain_matches(before, payload, &read_text(target)?),
         "输入已变化"
     );
     let space = typing(" ")?;
@@ -615,7 +785,7 @@ fn confirmed(ui: &Ui, target: &Snapshot, before: &str, payload: &str) -> Result<
     for _ in 0..10 {
         sleep(Duration::from_millis(42));
         focused(ui, target)?;
-        if plain_matches(before, payload, &read_text(&target.edit)?) {
+        if plain_matches(before, payload, &read_text(target)?) {
             return Ok("inserted");
         }
     }
@@ -686,7 +856,7 @@ fn insert(
         sleep(Duration::from_millis(20))
     }
     focused(ui, target)?;
-    let before = read_text(&target.edit).context("无法核对草稿，未插入")?;
+    let before = read_text(target).context("无法核对草稿，未插入")?;
     let draft = visible_text(&before);
     let native = if instructions.native {
         instructions.mentions.values().next()
@@ -705,8 +875,8 @@ fn insert(
     end_of_draft(w)?;
     sleep(Duration::from_millis(55));
     same(ui, target)?;
-    collapsed(&target.edit)?;
-    ensure!(read_text(&target.edit)? == before, "草稿正在变化，未插入");
+    collapsed(target)?;
+    ensure!(read_text(target)? == before, "草稿正在变化，未插入");
     focused(ui, target)?;
     let sent = send(w, &inputs)?;
     ensure!(sent != 0, "Windows 未接受输入，检查程序权限是否一致");
@@ -736,26 +906,32 @@ pub fn route(
     let id = text(&a["id"]);
     let bundle = text(&a["bundle"]);
     let data = inventory(db, false)?;
-    let plan = bundles::resolve(&data, id, bundle)?;
-    ensure!(
-        text(&a["command"]) == plan.append(""),
-        "技能或组合已变化，请刷新技能库后重试"
-    );
-    let instructions = Instructions::prepare(&data, plan, bundle.is_empty());
     let result = (|| -> Result<Value> {
         let stamp = text(&a["stamp"]);
         ensure!(stamp.len() == 64, "请先确认当前对话");
         let rev = text(&a["rev"]);
         ensure!(follow::revision(quick) == rev, "目标已变化，请重新选择");
         let pin = follow::origin(quick);
-        ensure!(pin != follow::COPY_ONLY, "请在 Codex 中唤起快捷面板");
+        ensure!(pin != follow::COPY_ONLY, "请从聊天窗口唤起快捷面板");
         let (_com, ui) = automation()?;
-        let (_, list) = candidate_list(&ui, pin);
+        let window = text(&a["window"]);
+        let candidate = follow::windows()
+            .into_iter()
+            .find(|k| (pin == 0 || *k == pin) && hash(&k.to_le_bytes()) == window)
+            .context("目标窗口已关闭或最小化")?;
+        let (_, list) = candidate_list(&ui, candidate);
         let target = list
             .iter()
             .find(|v| v.stamp == stamp)
             .context("原对话已切换或关闭，未插入")?;
         ensure!(follow::revision(quick) == rev, "目标已变化，请重新选择");
+        let plan = bundles::for_host(&data, id, bundle, target.host)?;
+        ensure!(
+            text(&a["command"]) == plan.append(""),
+            "指令或目标应用已变化，请刷新后重试"
+        );
+        let instructions =
+            Instructions::prepare(&data, plan, bundle.is_empty() && target.host == "Codex");
         let status = insert(&ui, target, caller, &instructions)?;
         Ok(json!({"status":status,"title":target.title}))
     })()
@@ -775,6 +951,18 @@ pub fn route(
 mod tests {
     use super::*;
     #[test]
+    fn same_window_navigation_is_edge_triggered() {
+        let mut seen = Observed::default();
+        assert!(seen.changed(1, Some("a".into())));
+        assert!(!seen.changed(1, Some("a".into())));
+        assert!(seen.changed(1, Some("b".into())));
+        assert!(seen.changed(1, None));
+        assert!(!seen.changed(1, None));
+        assert!(seen.changed(1, Some("b".into())));
+        assert!(seen.changed(2, Some("b".into())));
+        assert!(seen.changed(1, Some("a".into())));
+    }
+    #[test]
     fn targets_are_specific_to_panel_window_and_document() {
         let s = signature(1, &[3], &[6], &[9], "同一标题");
         assert_ne!(s, signature(2, &[3], &[6], &[9], "同一标题"));
@@ -785,6 +973,17 @@ mod tests {
     }
     #[test]
     fn guards() {
+        assert!(local_page("Antigravity", "http://127.0.0.1:9521/c/a"));
+        assert!(!local_page("Antigravity", "https://example.org/"));
+        assert!(local_page("DeepSeek", "dsh-app://app/"));
+        assert!(editor_matches("Antigravity", "cursor-text", "消息输入框"));
+        assert!(!editor_matches("DeepSeek", "x_searchInput", "搜索会话名称"));
+        assert!(editor_matches("DeepSeek", "x_input", "发消息或创建任务"));
+        assert!(editor_matches(
+            "DeepSeek",
+            "x_input",
+            "描述你想要构建的内容, / 调用指令"
+        ));
         assert!(composer_label(
             "ProseMirror ProseMirror-focused",
             "和 Codex 一起工作"

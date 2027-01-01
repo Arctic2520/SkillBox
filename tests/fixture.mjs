@@ -185,6 +185,7 @@ export function demo() {
       rev: "q1",
       items: window.demoWindows.items.slice(0, 1),
     };
+  const walls = { items: [], startup: false };
   const calls = (window.invocations = []);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
@@ -196,6 +197,13 @@ export function demo() {
     invoke: async (cmd, { op, a } = {}) => {
       if (cmd !== "rpc") return 0;
       calls.push({ op, ...a });
+      if (op === "studio_active") return walls.SkillBox;
+      if (op === "studio_import") throw "离线演示不读取本地文件";
+      if (op === "studio_apply") walls[a.target] = a.value;
+      if (op === "studio_startup") walls.startup = a.value;
+      if (op === "studio_plugin") walls.dsh = a.value;
+      if (op.startsWith("studio_")) return structuredClone(walls);
+      if (op === "panel_mode") return Object.assign(window.demoWindows, a);
       if (op === "scan" || op === "quick_list")
         return {
           list,

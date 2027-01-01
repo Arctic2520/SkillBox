@@ -298,6 +298,17 @@ try {
   await txt("已暂停读取使用记录").waitFor();
   assert(await last("clear_usage"));
   console.log("✓ compact window, dark mode, filters and cache");
+  await nav("动态壁纸");
+  await loc(".scene-tile").nth(1).click();
+  await loc(".wall-preview img").waitFor();
+  await shot("studio");
+  await loc(".adjust .primary").click();
+  await loc(".shell-wall img").waitFor();
+  assert.equal((await last("studio_apply")).value.key,"dawn");
+  await loc(".adjust .plain").click();
+  await loc(".shell-wall").waitFor({state:"detached"});
+  await loc(".scene-tabs button").last().click();
+  await loc(".cx-info").waitFor();
   await page.setViewportSize({ width: 614, height: 484 });
   await page.goto(url + "?quick");
   await loc(".quick section button").first().waitFor();
@@ -314,7 +325,7 @@ try {
   await loc(".quick input").press("Control+1");
   await loc(".quick .dock").click();
   await loc(".quick.docked").waitFor();
-  await page.setViewportSize({ width: 410, height: 552 });
+  await page.setViewportSize({ width: 352, height: 404 });
   await fits(".quick");
   await fits(".palette-top");
   await shot("dock");

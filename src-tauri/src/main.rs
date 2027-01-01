@@ -25,6 +25,7 @@ mod files;
 mod follow;
 mod inventory;
 mod model;
+mod studio;
 mod usage;
 use model::*;
 const QUICK_WIDTH: f64 = 614.;
@@ -53,13 +54,20 @@ fn quick(app: &AppHandle, from: isize, requested: Option<u64>) -> Result<()> {
                 w.emit("refresh", ())?;
                 return Ok(());
             }
+            put(
+                &db(&app.path().app_local_data_dir()?)?,
+                "restorePanel",
+                &json!(false),
+            )?;
             DOCKED.store(false, Ordering::SeqCst);
             w.hide()?;
             return Ok(());
         }
     }
     DOCKED.store(false, Ordering::SeqCst);
-    let internal = from == 0
+    let restore = from == -1;
+    let internal = restore
+        || from == 0
         || app
             .get_webview_window("main")
             .and_then(|v| v.hwnd().ok())
@@ -80,11 +88,26 @@ fn quick(app: &AppHandle, from: isize, requested: Option<u64>) -> Result<()> {
             .resizable(false)
             .center()
             .decorations(false)
+            .transparent(true)
+            .shadow(false)
             .always_on_top(true)
             .skip_taskbar(true)
             .build()?
     };
+    if restore {
+        follow::dock(true);
+    }
     let _ = follow::position(&w, if origin == 0 { follow::last() } else { origin });
+    if restore {
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+                w.hwnd()?.0,
+                windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE,
+            );
+        }
+        w.emit("refresh", ())?;
+        return Ok(());
+    }
     w.show()?;
     w.set_focus()?;
     w.emit("refresh", ())?;
@@ -182,8 +205,11 @@ fn ai(a: &Value) -> Result<Value> {
 }
 fn dispatch(app: &AppHandle, win: &tauri::WebviewWindow, op: &str, a: &Value) -> Result<Value> {
     let is_quick = win.label() == "quick";
+    if !is_quick && op.starts_with("studio_") {
+        return studio::command(app, op, a);
+    }
     match op {
-        "destinations" => return conversation::destinations(is_quick),
+        "destinations" => return conversation::destinations(is_quick, a["all"] == true),
         "launcher" => {
             let requested = if text(&a["stamp"]).is_empty() {
                 None
@@ -200,10 +226,29 @@ fn dispatch(app: &AppHandle, win: &tauri::WebviewWindow, op: &str, a: &Value) ->
             ensure!(win.is_visible()?, "面板已收起");
             let on = a["value"] == true;
             follow::dock(on);
+            put(
+                &db(&app.path().app_local_data_dir()?)?,
+                "restorePanel",
+                &json!(on),
+            )?;
             let _ = follow::position(win, follow::last());
-            return conversation::destinations(true);
+            return conversation::destinations(true, false);
+        }
+        "panel_mode" if is_quick && DOCKED.load(Ordering::SeqCst) => {
+            if let Some(v) = a["free"].as_bool() {
+                follow::FREE.store(v, Ordering::SeqCst);
+            }
+            if let Some(v) = a["mini"].as_bool() {
+                follow::MINI.store(v, Ordering::SeqCst);
+                let (width, height) = if v { (212., 56.) } else { (352., 404.) };
+                win.set_size(tauri::LogicalSize::new(width, height))?;
+            }
+            return conversation::destinations(true, false);
         }
         "drag_panel" if is_quick => {
+            if DOCKED.load(Ordering::SeqCst) {
+                follow::FREE.store(true, Ordering::SeqCst);
+            }
             win.start_dragging()?;
             return Ok(Value::Null);
         }
@@ -253,6 +298,7 @@ fn dispatch(app: &AppHandle, win: &tauri::WebviewWindow, op: &str, a: &Value) ->
         }
         "ai" => return ai(a),
         "close" => {
+            put(&db, "restorePanel", &json!(false))?;
             DOCKED.store(false, Ordering::SeqCst);
             if let Some(w) = app.get_webview_window("quick") {
                 w.hide()?
@@ -371,6 +417,15 @@ fn main() {
             let prefs = get(&db(&app.path().app_local_data_dir()?)?, "settings");
             TRAY.store(prefs["tray"] != false, Ordering::SeqCst);
             shortcut(app.handle(), prefs["hot"] != false);
+            if !std::env::args().any(|s| s == "--tray") {
+                show(app.handle())
+            }
+            if get(&db(&app.path().app_local_data_dir()?)?, "restorePanel") == true {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = quick(&handle, -1, None);
+                });
+            }
             Ok(())
         })
         .on_window_event(|w, e| match e {
@@ -379,6 +434,11 @@ fn main() {
             {
                 api.prevent_close();
                 if w.label() == "quick" {
+                    if let Ok(dir) = w.app_handle().path().app_local_data_dir() {
+                        if let Ok(c) = db(&dir) {
+                            let _ = put(&c, "restorePanel", &json!(false));
+                        }
+                    }
                     DOCKED.store(false, Ordering::SeqCst);
                 }
                 let _ = w.hide();
@@ -404,7 +464,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![rpc])
+        .invoke_handler(tauri::generate_handler![rpc, studio::media])
         .run(tauri::generate_context!())
         .expect("SkillBox 启动失败");
 }

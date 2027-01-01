@@ -226,7 +226,7 @@ export function EditBundle({
   const [q, Q] = useState("");
   const x = bundleEntry(b, items),
     options = items
-      .filter((v) => routable(v) && !b.ids.includes(v.id) && match(v, q))
+      .filter((v) => routable(v) && !v.command?.startsWith("/") && !b.ids.includes(v.id) && match(v, q))
       .sort((a, b) => rank(b, q) - rank(a, q) || frequent(a, b));
   const move = (i: number, n: number) => {
     const ids = b.ids.slice();

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   Data,
+  forClient,
   rank,
   match,
   routable,
@@ -111,4 +112,25 @@ test("周期、依据和来源独立过滤", () => {
     filterEvents(events, Date.parse("2026-01-11"), "all", "all").length,
     0,
   );
+});
+
+test("对话切换重算共享技能指令和同名冲突，保留来源隔离", () => {
+  const list = [...items, sample("brief","简报","Agents"),sample("brief","简报","DeepSeek")];
+  const cx=forClient(list,"Codex"), ag=forClient(list,"Antigravity"), ds=forClient(list,"DeepSeek");
+  assert.equal(cx[3].command,"$brief ");
+  assert.equal(ag[3].command,"/brief ");
+  assert(routable(ag[3]) && !routable(ag[0]));
+  assert(!routable(ds[3]) && !routable(ds[4]));
+  assert(!routable(cx[4]) && routable(cx[3]));
+});
+
+test("DeepSeek 背景层仅注册本地状态和媒体，拒绝跨站与非预期请求", async () => {
+  const { apply,serve }=await import("../integrations/dsh-skillbox/index.js");
+  const endpoints=[];
+  apply({effect:f=>f(),webServer:{register:spec=>endpoints.push(spec)}});
+  assert.deepEqual(endpoints.map(x=>x.path),["/skillbox-wall/state","/skillbox-wall/media"]);
+  const res={writeHead(code){assert.equal(code,404)},end(body){assert.equal(body,"")}};
+  for(const [method,headers] of [["POST",{}],["GET",{}],["GET",{"x-skillbox":"wall-v2","sec-fetch-site":"cross-site"}]]){
+    await serve({method,headers,url:endpoints[0].path},res);
+  }
 });

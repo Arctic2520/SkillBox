@@ -1,6 +1,6 @@
 {
   "productName": "SkillBox",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "identifier": "local.skillbox.manager",
   "build": {
     "frontendDist": "../dist",
@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "visible": false,
         "title": "SkillBox",
         "width": 1210,
         "height": 815,
@@ -22,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:",
       "capabilities": [
         {
           "identifier": "shell",

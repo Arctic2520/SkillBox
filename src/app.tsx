@@ -14,7 +14,7 @@ import {
 } from "./destinations";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
-  Data,
+  Data,forClient,
   match,
   rank,
   routable,
@@ -28,7 +28,7 @@ import {
   CornerDownLeft,
   Moon,
   Sun,
-  Waves,
+  Waves,PanelsTopLeft,Minimize2,LocateFixed,Move,ChevronUp,
   LayoutGrid,
   Boxes,
   Star,
@@ -89,6 +89,8 @@ import "./features.css";
 import { Atmosphere } from "./atmosphere";
 import "./glass.css";
 import "./interaction.css";
+import {Studio,Wall,Startup} from "./studio";
+import "./v2.css";
 const win = getCurrentWebviewWindow(),
   quick = win.label === "quick";
 
@@ -130,6 +132,7 @@ const nav: any[] = [
   ["更新中心", CloudDownload],
   ["Skill 进化", Dna],
   ["重复检测", Files],
+  ["动态壁纸",PanelsTopLeft],
 ];
 const sorts = [
   "调用次数",
@@ -140,7 +143,8 @@ const sorts = [
   "文件大小",
   "自定义",
 ];
-const agents = ["Codex", "Claude", "Cursor", "Agents"];
+const agents = ["Codex", "Antigravity","DeepSeek","Agents", "Claude", "Cursor"];
+const availablePrefix=(v:any)=>["Claude","Cursor"].includes(v.platform)?"":instruction(v)[0];
 const fmt = (n: number) =>
   n ? new Date(n).toLocaleDateString("zh-CN") : "暂无";
 const size = (n: number) =>
@@ -333,7 +337,7 @@ export function Quick() {
         const combos = (Array.isArray(s.bundles) ? s.bundles : [])
           .map((b: Bundle) => bundleEntry(b, items))
           .filter((b: any) => !b.missing.length);
-        set([...combos, ...items.filter(routable)].sort(frequent));
+        set([...combos, ...items].sort(frequent));
       })
       .catch((e) => Hint(String(e)))
       .finally(() => {
@@ -349,10 +353,13 @@ export function Quick() {
       u.then((f) => f());
     };
   }, []);
+  const host = target.host;
+  const pool=useMemo(()=>{const candidates=forClient(all.filter(x=>!x.bundle),host);const valid=new Set(candidates.filter(routable).map(v=>v.id));return [...all.filter(x=>x.bundle && host==="Codex" && x.members.every((m:any)=>valid.has(m.id))),...candidates.filter(routable)].sort(frequent)},[all,host]);
+  effect(()=>{I(0);Hint("");Done("");},[host,target.dest?.stamp]);
   const scopes = ["全部", "收藏", "最近", "组合"];
   const list = useMemo(
     () =>
-      all
+      pool
         .filter(
           (x) =>
             (scope === "全部" ||
@@ -368,7 +375,7 @@ export function Quick() {
             rank(b, q) - rank(a, q) ||
             (scope === "最近" ? b.last - a.last : frequent(a, b)),
         ),
-    [all, q, scope],
+    [pool, q, scope],
   );
   function reset(next: string) {
     Q(next);
@@ -408,8 +415,11 @@ export function Quick() {
       .querySelector(".quick section .chosen")
       ?.scrollIntoView({ block: "nearest" });
   }, [i, scope, q]);
+  const mode=async (m:{mini?:boolean;free?:boolean})=>{await target.refresh(false,undefined,m);setTimeout(()=>inp.current?.focus(),30)};
+  if(docked&&target.result.mini)return <button className="mini-orbit" title={target.dest?.title||"展开面板"} onClick={()=>mode({mini:false})}><img src={logo}/><span><b>{host}</b><small>{target.dest?.title||"选择对话"}</small></span><ChevronUp/></button>
   return (
     <div
+      data-host={host}
       className={"quick palette" + (docked ? " docked" : "")}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey) return;
@@ -458,15 +468,17 @@ export function Quick() {
           onMouseDown={(e) => {
             if (e.button === 0) {
               e.preventDefault();
-              rpc("drag_panel").catch((err) => Hint(String(err)));
+              rpc("drag_panel").then(()=>{if(docked)target.refresh()}).catch((err) => Hint(String(err)));
             }
           }}
         >
           <img draggable={false} src={logo} alt="" />
-          <b>{docked ? "跟随对话" : "快捷调用"}</b>
+          <b>{docked ? host : "快捷调用"}</b>
         </div>
         <div className="grow" />
         <TargetPicker target={target} quick />
+        {docked&&<><button className="dismiss anchor-mode" title={target.result.free?"贴合输入框":"切换到自由定位"} onClick={()=>mode({free:!target.result.free})}>{target.result.free?<Move/>:<LocateFixed/>}</button>
+        <button className="dismiss" title="收成浮条" onClick={()=>mode({mini:true})}><Minimize2/></button></>}
         <button
           className="dismiss dock"
           aria-pressed={docked}
@@ -555,7 +567,7 @@ export function Quick() {
               <small>{x.m.desc || x.command || x.platform}</small>
             </span>
             <code>
-              {x.bundle ? x.members.length + " 项组合" : "$" + x.name}
+              {x.bundle ? x.members.length + " 项组合" : instruction(x).trim()}
             </code>
             {i === j &&
               (target.result.copyOnly ? <Copy /> : <CornerDownLeft />)}
@@ -729,7 +741,7 @@ function App() {
       showRoute({ ...r, command: instruction(v) });
     });
   }
-  const list = useMemo(() => Data(data, events), [data, events]);
+  const list = useMemo(() => forClient(Data(data, events),target.host), [data, events,target.host]);
   const personal = list.filter((x) => agents.includes(x.platform)),
     bound = personal.filter((x) => x.source.url),
     dups = list.filter((x) => x.dup);
@@ -1003,7 +1015,7 @@ function App() {
   function copy(v: any) {
     if (v.off || v.blocked || v.error) return msg("这项技能当前不可用");
     rpc("copy", { value: instruction(v), insert: false })
-      .then(() => msg("已复制 $" + v.name + "，可粘贴到输入框"))
+      .then(() => msg("已复制 " + instruction(v).trim() + "，可粘贴到输入框"))
       .catch(msg);
   }
 
@@ -1527,7 +1539,7 @@ function App() {
               }
             }}
             title={
-              direct && routable(v) ? "插入当前 Codex 对话，不发送" : undefined
+              direct && routable(v) ? "插入当前 "+target.host+" 对话，不发送" : undefined
             }
             onClick={() => action(v)}
           >
@@ -1536,7 +1548,7 @@ function App() {
               <div className="name">
                 <b title={v.m.title}>{v.m.title}</b>
                 <small title={v.name}>
-                  {routable(v) ? "$" : ""}
+                  {availablePrefix(v)}
                   {v.name}
                 </small>
               </div>
@@ -1644,7 +1656,7 @@ function App() {
                   <button
                     disabled={v.off || v.error || v.blocked}
                     className="plain"
-                    title={"复制 $" + v.name}
+                    title={"复制 " + instruction(v).trim()}
                     onClick={(e) => {
                       e.stopPropagation();
                       copy(v);
@@ -1655,7 +1667,7 @@ function App() {
                   {routable(v) && (
                     <button
                       className="to-chat"
-                      title="插入当前 Codex 对话"
+                      title={"插入当前 "+target.host+" 对话"}
                       onClick={(e) => {
                         e.stopPropagation();
                         toChat(v);
@@ -1744,7 +1756,7 @@ function App() {
           <Settings />
           设置
           <span className="grow" />
-          <small>v1.3</small>
+          <small>v2.0</small>
         </button>
       </aside>
       <main inert={!!(x || modal)}>
@@ -1795,7 +1807,7 @@ function App() {
               onChange={(e) => {
                 Cursor(0);
                 Last(null);
-                if (settings || stat || page === "技能组合") {
+                if (settings || stat || page === "技能组合"||page==="动态壁纸") {
                   N("全部来源");
                   F("全部平台");
                   FilterBy("全部状态");
@@ -1859,7 +1871,7 @@ function App() {
           className={"content " + (sort === sorts[6] ? "custom" : "")}
           key={page}
         >
-          {page === "技能组合" ? (
+          {page==="动态壁纸"?<Studio notify={msg}/>:page === "技能组合" ? (
             <Bundles
               bundles={bundles}
               items={list}
@@ -1886,7 +1898,7 @@ function App() {
             />
           ) : settings ? (
             <>
-              <h2>设置</h2>
+              <h2>设置</h2><Startup notify={msg}/>
               <div className="box">
                 <h3>外观与快捷操作</h3>
                 <div className="material-options">
@@ -2581,7 +2593,7 @@ function App() {
                   {routable(x) && (
                     <button
                       className="btn"
-                      title="插入当前 Codex 对话"
+                      title={"插入当前 "+target.host+" 对话"}
                       onClick={() => toChat(x)}
                     >
                       <MessageSquarePlus />
@@ -2902,7 +2914,7 @@ function XIcon() {
 }
 createRoot(document.getElementById("root")!).render(
   <>
-    <Atmosphere />
+    {!quick&&<><Atmosphere /><Wall/></>}
     {quick ? <Quick /> : <App />}
   </>,
 );

@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.svg" width="72" alt="SkillBox"></p>
 <h1 align="center">SkillBox</h1>
-<p align="center">在 Windows 上整理本地技能，把常用指令放进当前 Codex 草稿。</p>
+<p align="center">在 Windows 上整理本地技能，把常用指令放进当前聊天草稿。</p>
 <p align="center">
   <a href="https://github.com/Arctic2520/SkillBox/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/Arctic2520/SkillBox?color=5854dc"></a>
   <a href="https://github.com/Arctic2520/SkillBox/actions/workflows/windows.yml"><img alt="Windows" src="https://github.com/Arctic2520/SkillBox/actions/workflows/windows.yml/badge.svg"></a>
@@ -15,18 +15,33 @@
 
 | 文件 | 适合谁 |
 | --- | --- |
-| [Windows x64 安装版](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SkillBox-1.3.0-Setup.exe) | 在当前用户账户安装 |
-| [Windows x64 免安装版](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SkillBox-1.3.0-Portable.zip) | 解压后直接运行 skillbox.exe，保留同目录的 DLL 文件 |
-| [离线交互预览](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SkillBox-1.3.0-Demo.html) | 浏览器打开，使用虚构数据，不连接本机技能目录、对话或模型 |
-| [对应源码](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SkillBox-1.3.0-Source.zip) · [SHA-256 校验值](https://github.com/Arctic2520/SkillBox/releases/download/v1.3.0/SHA256SUMS.txt) | 复现构建或校验文件 |
+| [Windows x64 安装版](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SkillBox-2.0.0-Setup.exe) | 在当前用户账户安装 |
+| [Windows x64 免安装版](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SkillBox-2.0.0-Portable.zip) | 解压后直接运行 skillbox.exe，保留同目录的 DLL 文件 |
+| [离线交互预览](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SkillBox-2.0.0-Demo.html) | 浏览器打开，使用虚构数据，不连接本机技能目录、对话或模型 |
+| [对应源码](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SkillBox-2.0.0-Source.zip) · [SHA-256 校验值](https://github.com/Arctic2520/SkillBox/releases/download/v2.0.0/SHA256SUMS.txt) | 复现构建或校验文件 |
 
 适用于 Windows 10 / 11 x64，需要 WebView2 运行时。当前发行包未做代码签名。升级前请从系统托盘退出旧版。安装版和免安装版共用当前账户的本地设置与缓存。
 
+## 2.0 的客户端支持
+
+| Windows 桌面应用 | 点击技能 | 外观 |
+| --- | --- | --- |
+| Codex | `$技能名`、原生候选与组合 | 沿用官方设置，实验入口仅打开说明 |
+| Antigravity | `/技能名` 文本 | 生成独立主题包，在外观设置中选择「SkillBox · 夜航」 |
+| DeepSeek Harness | `/技能名` 文本 | 本地背景插件，支持内置场景、图像和循环视频 |
+| SkillBox | 搜索与整理各来源 | 三套动态场景、本地素材、强度与高斯模糊 |
+
+安装共享示例时，把 [skillbox-brief](examples/skillbox-brief) 文件夹放在 `~/.agents/skills/` 下。共享目录和斜杠指令的实际解析取决于客户端版本。插入成功只代表草稿写入，操作不会提交任务。
+
+![动态壁纸预览](docs/screenshots/studio.png)
+
+设置中可选登录 Windows 后静默启动并恢复已固定面板。各客户端独立保存外观，重启后无需手动打开 SkillBox。首次启用主题、背景插件及恢复步骤见[使用说明](使用说明.md)。
+
 ## 把技能放进正在使用的对话
 
-1. 在 Codex 桌面版打开一个对话，按 **Alt + S**，在小窗输入技能名称或拼音。临时面板只认唤起它的那个窗口。
-2. 点一项技能，或者用 ↑ ↓ 选中后按 Enter。SkillBox 会回到聊天输入框末尾，保留草稿并键入指令。出现唯一且匹配的候选时，程序会尝试用 Tab 将它选成原生技能标签。**补充任务后，由你自己发送。**
-3. 常在多个对话之间切换时，点击图钉把面板留在屏幕边上。切回另一个 Codex 窗口，再选技能。若在同一窗口内切换聊天，鼠标移回面板时会重新识别。也可以直接在技能库点卡片，顶部显示目标对话。
+1. 在 Codex、Antigravity 或 DeepSeek Harness 桌面版打开一个对话，按 **Alt + S**，在小窗输入技能名称或拼音。临时面板只认唤起它的那个窗口。
+2. 点一项技能，或者用 ↑ ↓ 选中后按 Enter。SkillBox 会回到聊天输入框末尾，保留草稿并键入指令。在 Codex 出现唯一且匹配的候选时，程序会尝试用 Tab 将它选成原生技能标签。**补充任务后，由你自己发送。**
+3. 常在多个对话之间切换时，点击图钉让半透明面板靠近输入框。空间不足时自动换边，支持手动拖放、恢复贴边和折叠。切换应用或在同一 Codex 窗口换聊天，等标题更新后再选技能。也可以直接在技能库点卡片，顶部显示目标对话。
 
 | 临时调用 | 固定后连续使用 |
 | --- | --- |
@@ -64,8 +79,8 @@
 
 ## 数据、权限与使用边界
 
-- 管理用户目录下的 Codex、Agents、Claude 和 Cursor 技能。Codex 系统与插件缓存可查看，缓存存在不能证明当前对话已启用。当前未扫描所有项目目录。
-- 当前对话识别支持 Windows 上的 Codex 桌面窗口，依赖 Windows UI Automation 和宿主提供的控件。判断依据是窗口、页面、标题和输入框。只在用户选择时核对草稿，不把草稿写入技能库。宿主升级、权限不一致或找不到候选时，可能只留下文字指令或停止。详情见[对话插入说明](docs/conversation.zh-CN.md)。
+- 管理用户目录下的 Codex、Agents、Antigravity、DeepSeek、Claude 和 Cursor 技能。Codex 系统与插件缓存可查看，缓存存在不能证明当前对话已启用。当前未扫描所有项目目录。
+- 当前对话识别支持上表中的三个 Windows 聊天客户端，依赖 Windows UI Automation 和宿主提供的控件。判断依据是窗口、页面、标题和输入框。只在用户选择时核对草稿，不把草稿写入技能库。宿主升级、权限不一致或找不到候选时，可能只留下文字指令或停止。详情见[对话插入说明](docs/conversation.zh-CN.md)。
 - 默认在本机处理 Codex 日志，可单独启用 Claude Code 统计。设置中可清空缓存并暂停读取。应用没有遥测。远程安装、检查和更新会联网。可选模型只在你发起并确认后接收所选文档和反馈。
 - 只安装可信来源。静态提示不能证明内容安全。备份可能包含个人文件或配置，**不要把个人备份上传到公开仓库**。
 - 详见[设置、恢复与排查步骤](使用说明.md)和[测试边界](docs/research.zh-CN.md)。
@@ -94,4 +109,4 @@ npm run tauri -- build --ci --bundles nsis
 
 ## 许可
 
-Copyright © 2026 Arctic2520。SkillBox 采用 [GNU GPL 第 3 版](LICENSE)（GPL-3.0-only）。分发修改后的程序时，应按许可保留相应声明并提供完整对应源码。第三方组件保留各自许可，见 [THIRD_PARTY.txt](src-tauri/THIRD_PARTY.txt)。由用户另行安装的技能按其各自许可使用。
+Copyright © 2026–2027 Arctic2520。SkillBox 采用 [GNU GPL 第 3 版](LICENSE)（GPL-3.0-only）。分发修改后的程序时，应按许可保留相应声明并提供完整对应源码。第三方组件保留各自许可，见 [THIRD_PARTY.txt](src-tauri/THIRD_PARTY.txt)。由用户另行安装的技能按其各自许可使用。

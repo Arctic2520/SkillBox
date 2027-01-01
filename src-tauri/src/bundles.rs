@@ -77,7 +77,22 @@ pub fn available(x: &Value) -> bool {
         && x["error"] != true
         && !matches!(text(&x["platform"]), "Claude" | "Cursor")
 }
+#[cfg(test)]
 pub fn resolve(data: &Value, id: &str, bundle: &str) -> Result<Plan> {
+    for_host(data, id, bundle, "Codex")
+}
+fn supported(row: &Value, host: &str) -> bool {
+    let source = text(&row["platform"]);
+    available(row)
+        && (source == "Agents"
+            || match host {
+                "Codex" => !matches!(source, "DeepSeek" | "Antigravity"),
+                "DeepSeek" | "Antigravity" => host == source,
+                _ => false,
+            })
+}
+pub fn for_host(data: &Value, id: &str, bundle: &str, host: &str) -> Result<Plan> {
+    ensure!(host == "Codex" || bundle.is_empty(), "跨应用请逐项选择技能");
     let (ids, task) = if !bundle.is_empty() {
         let b = data["bundles"]
             .as_array()
@@ -103,17 +118,58 @@ pub fn resolve(data: &Value, id: &str, bundle: &str) -> Result<Plan> {
             .iter()
             .find(|x| x["id"] == k)
             .with_context(|| format!("{k} 已移除，请编辑组合或刷新"))?;
-        ensure!(available(x), "{k} 不可用，已停止插入");
+        ensure!(
+            supported(x, host),
+            "{host} 无法直接使用该来源的技能，请切换或安装到共享目录"
+        );
         let name = text(&x["name"]);
         ensure!(
             list.iter()
-                .filter(|row| available(row)
+                .filter(|row| supported(row, host)
                     && text(&row["name"]).to_lowercase() == name.to_lowercase())
                 .count()
                 == 1,
             "有多个可用的同名技能 {name}，请先确认来源。可以手动复制指令。"
         );
-        commands.push(conversation::command(name)?.trim().to_string())
+        let mut cmd = conversation::command(name)?.trim().to_string();
+        if host != "Codex" {
+            ensure!(
+                ![
+                    "help",
+                    "new",
+                    "clear",
+                    "exit",
+                    "quit",
+                    "reset",
+                    "compact",
+                    "model",
+                    "logout",
+                    "login",
+                    "settings",
+                    "theme",
+                    "init",
+                    "resume",
+                    "undo",
+                    "delete",
+                    "stop",
+                    "plan",
+                    "skills",
+                    "plugins",
+                    "config",
+                    "status",
+                    "permissions",
+                    "cost",
+                    "agent",
+                    "agents",
+                    "share",
+                    "export"
+                ]
+                .contains(&name.to_lowercase().as_str()),
+                "名称与应用指令冲突，请手动选择"
+            );
+            cmd.replace_range(..1, "/");
+        }
+        commands.push(cmd)
     }
     Ok(Plan { commands, task })
 }
@@ -146,6 +202,28 @@ impl Plan {
         };
         format!("{}{} ", prefix, pieces.join(" "))
     }
+}
+#[test]
+fn per_app_routing() {
+    let data = json!({"list":[{"id":"Codex/x","name":"x","platform":"Codex"},{"id":"DeepSeek/x","name":"x","platform":"DeepSeek"},{"id":"Agents/b","name":"b","platform":"Agents"},{"id":"Agents/help","name":"help","platform":"Agents"}]});
+    assert_eq!(
+        for_host(&data, "Codex/x", "", "Codex").unwrap().append(""),
+        "$x "
+    );
+    assert_eq!(
+        for_host(&data, "DeepSeek/x", "", "DeepSeek")
+            .unwrap()
+            .append(""),
+        "/x "
+    );
+    assert_eq!(
+        for_host(&data, "Agents/b", "", "Antigravity")
+            .unwrap()
+            .append(""),
+        "/b "
+    );
+    assert!(for_host(&data, "Codex/x", "", "Antigravity").is_err());
+    assert!(for_host(&data, "Agents/help", "", "DeepSeek").is_err());
 }
 #[test]
 fn only_missing_commands() {

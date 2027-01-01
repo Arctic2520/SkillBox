@@ -13,7 +13,7 @@ import {
   LockKeyhole,
 } from "lucide-react";
 
-type Destination = { stamp: string; title: string; slot: number };
+type Destination = { stamp: string; title: string; slot: number; host?:string; window?:string };
 type Result = {
   items: Destination[];
   rev: string;
@@ -21,7 +21,7 @@ type Result = {
   selected?: string;
   copyOnly?: boolean;
   pinned?: boolean;
-  docked?: boolean;
+  docked?: boolean; mini?:boolean;free?:boolean;
 };
 const idle: Result = { items: [], rev: "" };
 const win = getCurrentWebviewWindow();
@@ -50,12 +50,12 @@ export function useTargets(quick = false) {
     choose(id);
     toggle(false);
   }
-  function refresh(reset = false, dock?: boolean) {
+  function refresh(reset = false, dock?: boolean, mode?:{mini?:boolean;free?:boolean}, all=false) {
     const t = ++ticket.current;
     if (reset) select("");
     busy(true);
     active.current = (
-      dock === undefined ? rpc("destinations") : rpc("dock", { value: dock })
+      mode?rpc("panel_mode",mode):dock === undefined ? rpc("destinations",{all:all||!!picked.current}) : rpc("dock", { value: dock })
     )
       .then((data: Result) => {
         if (t !== ticket.current) return;
@@ -102,6 +102,7 @@ export function useTargets(quick = false) {
   const find = (v: Result, stamp: string) =>
     v.items.find((x) => x.stamp === (stamp || v.selected));
   const dest = find(result, manual);
+  const host=dest?.host || "Codex";
   async function route(x: any) {
     const seq = ticket.current;
     if (active.current) await active.current;
@@ -112,6 +113,7 @@ export function useTargets(quick = false) {
       return { status: "copy" };
     }
     const target = find(data, picked.current);
+    if (target && target.stamp !== dest?.stamp) throw "目标对话已切换，请核对后重新选择";
     if (!target) {
       toggle(true);
       return {
@@ -123,7 +125,7 @@ export function useTargets(quick = false) {
       id: x.bundle ? "" : x.id,
       bundle: x.bundle || "",
       quick,
-      stamp: target.stamp,
+      stamp: target.stamp, window: target.window,
       rev: data.rev,
       command: instruction(x),
     });
@@ -131,7 +133,7 @@ export function useTargets(quick = false) {
     return response;
   }
   return {
-    result,
+    result,host,
     manual,
     dest,
     pending,
@@ -183,7 +185,7 @@ export function TargetPicker({
         ? "仅复制指令"
         : result.items.length
           ? "选择对话"
-          : "未连接 Codex");
+          : "未连接聊天窗口");
   const text = result.pinned ? "原窗口" : manual ? "本次选择" : "自动跟随";
   const Icon = pending
     ? LoaderCircle
@@ -208,10 +210,10 @@ export function TargetPicker({
         aria-label={"目标对话 · " + label}
         aria-expanded={open}
         title={
-          ready ? "Codex · " + text + " · " + label : result.reason || label
+          ready ? (dest?.host||"Codex")+" · " + text + " · " + label : result.reason || label
         }
         onClick={() => {
-          if (!open) refresh();
+          if (!open) refresh(false,undefined,undefined,true);
           toggle(!open);
         }}
       >
@@ -220,7 +222,7 @@ export function TargetPicker({
           {ready && <i />}
         </span>
         <span className="target-title">
-          {!quick && <small>{ready ? "Codex · " + text : "目标对话"}</small>}
+          {!quick && <small>{ready ? (dest?.host||"Codex")+" · " + text : "目标对话"}</small>}
           <b>{label}</b>
         </span>
         <ChevronDown className="target-arrow" />
@@ -232,7 +234,7 @@ export function TargetPicker({
             <button
               className="rescan"
               title="重新识别对话"
-              onClick={() => refresh()}
+              onClick={() => refresh(false,undefined,undefined,true)}
             >
               <RotateCw className={pending ? "spin" : ""} />
             </button>
@@ -259,7 +261,7 @@ export function TargetPicker({
                 >
                   <MessageCircle />
                   <span>{row.title}</span>
-                  <small>窗口 {row.slot}</small>
+                  <small>{row.host||"Codex"} · {row.slot}</small>
                   {row.stamp === dest?.stamp && <Check />}
                 </button>
               ))}
@@ -274,7 +276,7 @@ export function TargetPicker({
                   : result.reason
                 : result.pinned
                   ? "仅写入唤起快捷面板的对话，不会发送。"
-                  : "切换 Codex 窗口后会重新跟随。仅追加到草稿，由你发送。"}
+                  : "切换聊天窗口后会重新跟随。仅追加到草稿，由你发送。"}
           </div>
         </div>
       )}

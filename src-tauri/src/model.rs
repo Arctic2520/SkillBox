@@ -19,6 +19,8 @@ pub fn roots() -> Vec<(&'static str, PathBuf)> {
         ("Claude", ".claude"),
         ("Cursor", ".cursor"),
         ("Agents", ".agents"),
+        ("Antigravity", ".gemini/config"),
+        ("DeepSeek", ".dsh"),
     ]
     .into_iter()
     .map(|(a, b)| (a, home().join(b).join("skills")))

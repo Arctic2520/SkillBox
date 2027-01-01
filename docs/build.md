@@ -43,8 +43,8 @@ With the default Cargo target directory, the executable and installer are under 
 5. Verify the archives and compute SHA-256 checksums for the setup executable, portable ZIP, source ZIP and offline HTML. Download the published assets again and compare their digests.
 
 ```powershell
-git archive --format=zip --prefix=SkillBox-1.3.0/ --output=SkillBox-1.3.0-Source.zip v1.3.0
-Get-FileHash -Algorithm SHA256 -LiteralPath .\SkillBox-1.3.0-Setup.exe
+git archive --format=zip --prefix=SkillBox-2.0.0/ --output=SkillBox-2.0.0-Source.zip v2.0.0
+Get-FileHash -Algorithm SHA256 -LiteralPath .\SkillBox-2.0.0-Setup.exe
 ```
 
 See [the Windows workflow](../.github/workflows/windows.yml) for the checks run on changes to main. Publishing a release is separate from the build job.
