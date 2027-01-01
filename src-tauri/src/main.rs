@@ -348,7 +348,7 @@ fn dispatch(app: &AppHandle, win: &tauri::WebviewWindow, op: &str, a: &Value) ->
             return Ok(Value::Null);
         }
         "quit" => {
-            app.exit(0);
+            quit(app);
             return Ok(Value::Null);
         }
         _ => {}
@@ -398,6 +398,14 @@ async fn rpc(
     .await
     .map_err(|e| e.to_string())?
 }
+fn quit(app: &AppHandle) {
+    // Stop event producers while the UI thread can still service WebView requests.
+    // Preserve the saved pin for the next login.
+    DOCKED.store(false, Ordering::SeqCst);
+    wall::shutdown();
+    app.exit(0);
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
@@ -420,7 +428,7 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| {
                     if e.id.as_ref() == "quit" {
-                        app.exit(0)
+                        quit(app)
                     } else if e.id.as_ref() == "hide-panel" {
                         dismiss(app);
                     } else if e.id.as_ref() == "stop-wall" {
@@ -474,7 +482,7 @@ fn main() {
                     let _ = w.hide();
                 }
             }
-            tauri::WindowEvent::CloseRequested { .. } => w.app_handle().exit(0),
+            tauri::WindowEvent::CloseRequested { .. } => quit(w.app_handle()),
             tauri::WindowEvent::Focused(false)
                 if w.label() == "quick" && !DOCKED.load(Ordering::SeqCst) =>
             {
@@ -501,7 +509,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("SkillBox 启动失败")
         .run(|_, e| {
-            if matches!(e, tauri::RunEvent::Exit) {
+            if matches!(e, tauri::RunEvent::ExitRequested { .. }) {
+                DOCKED.store(false, Ordering::SeqCst);
                 wall::shutdown()
             }
         });

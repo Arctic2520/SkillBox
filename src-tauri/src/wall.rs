@@ -174,6 +174,9 @@ fn draw(app: &AppHandle) {
             }
             p.hwnd as HWND
         } else {
+            // Resolving HWND or sending an event may wait for the UI thread.
+            // Exit on that thread must be able to take PLAYER immediately.
+            drop(player);
             let Some(h) = app.get_webview_window("wall").and_then(|v| v.hwnd().ok()) else {
                 continue;
             };
@@ -256,7 +259,8 @@ pub fn shutdown() {
     ENABLED.store(false, Ordering::SeqCst);
     EPOCH.fetch_add(1, Ordering::SeqCst);
     immersion::stop();
-    *PLAYER.lock().unwrap() = None;
+    let player = PLAYER.lock().unwrap().take();
+    drop(player);
 }
 fn hide(app: &AppHandle) {
     shutdown();
