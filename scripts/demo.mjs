@@ -23,6 +23,7 @@ function offline() {
     notice.hidden = true;
   };
   bridge.invoke = async (cmd, args) => {
+    if (cmd === "media") return fake(cmd, args);
     if (cmd !== "rpc") return 0;
     const { op, a } = args;
     if (op === "launcher") {
@@ -80,6 +81,8 @@ function offline() {
     return result;
   };
   const demoStore = {
+    getItem(k) {return this[k] ?? null},
+    setItem(k,v) {this[k]=String(v)},
     removeItem(k) {
       delete this[k];
     },

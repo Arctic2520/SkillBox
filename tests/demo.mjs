@@ -88,6 +88,16 @@ try {
   await page.waitForFunction(
     () => document.documentElement.dataset.palette === "sunset",
   );
+  await loc("aside button").filter({hasText:"动态壁纸"}).first().click();
+  await loc(".scene-tabs button").last().click();
+  await loc(".cx-modebar button").last().click();
+  await loc(".cx-sources button").nth(1).click();
+  await loc(".cx-preview img").waitFor();
+  const width=await loc(".cx-preview img").evaluate(async img=>{await img.decode();return img.naturalWidth});
+  assert(width>0);
+  await loc(".we-save").click();
+  assert.equal(await loc(".we-save").getAttribute("aria-pressed"),"true");
+  await loc(".we-advanced summary").click();
   assert.deepEqual(errors, []);
   console.log("✓ offline preview, separate drafts, dock, no HTTP requests");
 } finally {
