@@ -1759,7 +1759,7 @@ function App() {
           <Settings />
           设置
           <span className="grow" />
-          <small>v2.1</small>
+          <small>v2.2</small>
         </button>
       </aside>
       <main inert={!!(x || modal)}>

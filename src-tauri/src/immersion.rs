@@ -175,7 +175,7 @@ impl Pipe {
         let mut bytes = serde_json::to_vec(&req)?;
         bytes.push(0);
         self.output.write_all(&bytes).context("分层连接已断开")?;
-        let end = Instant::now() + Duration::from_secs(if self.count == 1 { 20 } else { 5 });
+        let end = Instant::now() + Duration::from_secs(if self.count <= 5 { 20 } else { 8 });
         loop {
             let rep = self
                 .inbox
@@ -234,75 +234,175 @@ fn connect(pipe: &mut Pipe, session: &str, bg: &Background, epoch: u64) -> Resul
         bg.mime,
         bg.scene["opacity"],
         bg.scene["blur"],
-        bg.scene["motion"]
+        bg.scene["motion"],
+        bg.scene["glass"],
+        bg.scene["code"],
+        bg.scene["chat"]
     ]);
     let started = pipe.eval(session, ctx, &format!("globalThis.sbWall.show(...{args})"))?;
     ensure!(started == true, "无法显示背景");
     Ok(Some(ctx))
 }
-fn run(pipe: &mut Pipe, bg: &Background, epoch: u64) -> Result<()> {
+fn saving_power() -> bool {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut power = SYSTEM_POWER_STATUS::default();
+    unsafe {
+        GetSystemPowerStatus(&mut power).is_ok()
+            && power.ACLineStatus == 0
+            && (power.SystemStatusFlag == 1 || power.BatteryLifePercent <= 20)
+    }
+}
+fn run(
+    pipe: &mut Pipe,
+    bg: &Background,
+    epoch: u64,
+    graphics: &mut Option<capture::Runtime>,
+) -> Result<Option<Value>> {
     use std::collections::HashMap;
     let mut active = HashMap::<String, (String, u64)>::new();
+    if bg.mime == "engine-scene" && graphics.is_none() {
+        *graphics = Some(capture::Runtime::new()?);
+    }
+    let mut stream = None;
+    let live_scene = bg.mime == "engine-scene";
+    let delay = Duration::from_millis(1000 / bg.scene["fps"].as_u64().unwrap_or(12).clamp(5, 24));
+    let mut last_frame = Instant::now();
     let mut ever = false;
     let start = Instant::now();
-    while SESSION.load(Ordering::SeqCst) == epoch {
-        let targets = pipe.ask("", "Target.getTargets", json!({}))?;
-        let pages = targets["targetInfos"].as_array().context("无法核对页面")?;
-        let ids: Vec<_> = pages
-            .iter()
-            .filter(|p| p["type"] == "page" && eligible(text(&p["url"])))
-            .map(|p| text(&p["targetId"]).to_owned())
-            .collect();
-        active.retain(|k, _| ids.contains(k));
-        for id in ids {
-            if let Some((s, ctx)) = active.get(&id) {
-                let state = pipe.eval(s, *ctx, "globalThis.sbWall?.tick()").ok();
-                ensure!(state != Some(json!("unsupported")), "无法解码背景");
-                if state == Some(json!(true)) {
-                    continue;
+    let mut rotate_after = Instant::now();
+    let outcome = (|| -> Result<Option<Value>> {
+        while SESSION.load(Ordering::SeqCst) == epoch {
+            let paused = bg.scene["power"] != false && saving_power();
+            if !paused
+                && !active.is_empty()
+                && bg.scene["minutes"].is_number()
+                && follow::identity(unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow()
+                })
+                .and_then(follow::host)
+                    == Some("Codex")
+            {
+                if let Some(next) = wall::rotation(&bg.scene, rotate_after.elapsed()) {
+                    return Ok(Some(next));
                 }
-                let _ = pipe.ask("", "Target.detachFromTarget", json!({"sessionId":s}));
-                active.remove(&id);
+                if rotate_after.elapsed().as_secs()
+                    >= bg.scene["minutes"].as_u64().unwrap_or(60) * 60
+                {
+                    rotate_after = Instant::now();
+                }
             }
-            let Ok(attached) = pipe.ask(
-                "",
-                "Target.attachToTarget",
-                json!({"targetId":id,"flatten":true}),
-            ) else {
-                continue;
-            };
-            let s = text(&attached["sessionId"]);
-            if let Ok(Some(ctx)) = connect(pipe, s, bg, epoch) {
-                active.insert(id, (s.into(), ctx));
-                ever = true;
-            } else {
-                let _ = pipe.ask("", "Target.detachFromTarget", json!({"sessionId":s}));
+            let targets = pipe.ask("", "Target.getTargets", json!({}))?;
+            let pages = targets["targetInfos"].as_array().context("无法核对页面")?;
+            let ids: Vec<_> = pages
+                .iter()
+                .filter(|p| p["type"] == "page" && eligible(text(&p["url"])))
+                .map(|p| text(&p["targetId"]).to_owned())
+                .collect();
+            active.retain(|k, _| ids.contains(k));
+            for id in ids {
+                if let Some((s, ctx)) = active.get(&id) {
+                    let state = pipe
+                        .eval(s, *ctx, &format!("globalThis.sbWall?.tick({paused})"))
+                        .ok();
+                    ensure!(state != Some(json!("unsupported")), "无法解码背景");
+                    if state == Some(json!(true)) {
+                        continue;
+                    }
+                    let _ = pipe.ask("", "Target.detachFromTarget", json!({"sessionId":s}));
+                    active.remove(&id);
+                }
+                let Ok(attached) = pipe.ask(
+                    "",
+                    "Target.attachToTarget",
+                    json!({"targetId":id,"flatten":true}),
+                ) else {
+                    continue;
+                };
+                let s = text(&attached["sessionId"]);
+                if let Ok(Some(ctx)) = connect(pipe, s, bg, epoch) {
+                    active.insert(id, (s.into(), ctx));
+                    ever = true;
+                } else {
+                    let _ = pipe.ask("", "Target.detachFromTarget", json!({"sessionId":s}));
+                }
             }
-        }
-        if SESSION.load(Ordering::SeqCst) != epoch {
-            break;
-        }
-        if active.is_empty() {
-            if !ever && start.elapsed() > Duration::from_secs(90) {
-                bail!("未找到兼容的 Codex 工作区，已停止分层")
-            }
-            wall::status("管道已连接，等待 Codex 聊天工作区");
-        } else {
-            wall::status("沉浸模式已连接")
-        }
-        for _ in 0..15 {
             if SESSION.load(Ordering::SeqCst) != epoch {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            if active.is_empty() {
+                if !ever && start.elapsed() > Duration::from_secs(90) {
+                    bail!("未找到兼容的 Codex 工作区，已停止分层")
+                }
+                wall::status("管道已连接，等待 Codex 聊天工作区");
+                stream = None;
+            } else if paused {
+                wall::status("低电量，已暂停动态画面")
+            } else if live_scene {
+                if stream.is_none() {
+                    wall::status("正在连接引擎专用窗口");
+                    let runtime = graphics.as_ref().context("图形运行库未就绪")?;
+                    stream = Some(
+                        capture::Stream::open(runtime, text(&bg.scene["key"]), || {
+                            SESSION.load(Ordering::SeqCst) == epoch
+                        })
+                        .context("打开引擎画面失败")?,
+                    );
+                    last_frame = Instant::now();
+                }
+                wall::status("沉浸模式 · 场景实时传输");
+            } else {
+                wall::status("沉浸模式已连接")
+            }
+            let until = Instant::now() + Duration::from_millis(1400);
+            while Instant::now() < until && SESSION.load(Ordering::SeqCst) == epoch {
+                let start_frame = Instant::now();
+                let mut sending = false;
+                if let Some(cap) = stream.as_mut().filter(|_| !paused) {
+                    for (session, ctx) in active.values() {
+                        if pipe
+                            .eval(session, *ctx, "globalThis.sbWall?.wantsFrame()")
+                            .ok()
+                            != Some(json!(true))
+                        {
+                            continue;
+                        }
+                        sending = true;
+                        if let Some(bytes) = cap.next()? {
+                            last_frame = Instant::now();
+                            let _ = pipe.eval(
+                                session,
+                                *ctx,
+                                &format!("globalThis.sbWall?.frame('{}')", STANDARD.encode(bytes)),
+                            );
+                        } else {
+                            ensure!(
+                                last_frame.elapsed() < Duration::from_secs(12),
+                                "引擎画面已暂停"
+                            );
+                        }
+                        break;
+                    }
+                }
+                if !sending {
+                    last_frame = Instant::now()
+                }
+                let step = if sending {
+                    delay
+                } else {
+                    Duration::from_millis(180)
+                };
+                std::thread::sleep(step.saturating_sub(start_frame.elapsed()));
+            }
         }
-    }
+        Ok(None)
+    })();
+    drop(stream);
     for (_, (s, ctx)) in active {
         let _ = pipe.eval(&s, ctx, "globalThis.sbWall?.remove()");
     }
-    Ok(())
+    outcome
 }
-pub fn launch(exe: PathBuf, scene: Value, asset: (Vec<u8>, String)) -> Result<()> {
+fn background(scene: Value, asset: (Vec<u8>, String)) -> Result<Background> {
     let (mut data, ext) = asset;
     if ext == "svg" && scene["motion"] == false {
         data = String::from_utf8(data)?
@@ -310,22 +410,42 @@ pub fn launch(exe: PathBuf, scene: Value, asset: (Vec<u8>, String)) -> Result<()
             .into_bytes()
     }
     let mime = match ext.as_str() {
+        "engine-scene" => "engine-scene".into(),
         "svg" => "image/svg+xml".into(),
         "jpg" => "image/jpeg".into(),
         "mp4" | "webm" => format!("video/{ext}"),
         _ => format!("image/{ext}"),
     };
-    let bg = Background { scene, data, mime };
+    Ok(Background { scene, data, mime })
+}
+pub fn launch(exe: PathBuf, scene: Value, asset: (Vec<u8>, String)) -> Result<()> {
+    let mut bg = background(scene, asset)?;
     let mut pipe = Pipe::start(&exe, "")?;
     let epoch = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
     LIVE.store(true, Ordering::SeqCst);
     wall::status("正在启动独立分层会话");
     std::thread::spawn(move || {
-        let result = run(&mut pipe, &bg, epoch);
+        let result = (|| -> Result<()> {
+            // One apartment for the whole playlist, even between different media types.
+            let mut graphics = None;
+            while let Some(next) = run(&mut pipe, &bg, epoch, &mut graphics)? {
+                if SESSION.load(Ordering::SeqCst) != epoch {
+                    break;
+                }
+                let next_asset = engine::immersive_asset(text(&next["key"]))?;
+                bg = background(next, next_asset)?;
+                if SESSION.load(Ordering::SeqCst) == epoch {
+                    wall::rotated(&bg.scene)
+                }
+            }
+            Ok(())
+        })();
         if SESSION.load(Ordering::SeqCst) == epoch {
             LIVE.store(false, Ordering::SeqCst);
             wall::status(if result.is_ok() {
                 "分层已断开"
+            } else if bg.mime == "engine-scene" {
+                "场景分层已停止。请确认引擎正在播放、Windows 允许窗口捕获，或改用标准模式"
             } else {
                 "未能保持分层连接，已停止。请退出客户端后重试或使用标准模式"
             });
@@ -375,6 +495,18 @@ fn isolated_codex_smoke() -> Result<()> {
             .count();
         if workspaces > 0 {
             println!("anonymous pipe connected, isolated workspace origins: {workspaces}");
+            if let Ok(video) = std::env::var("SKILLBOX_ISOLATED_VIDEO") {
+                std::thread::sleep(Duration::from_secs(9));
+                let p = r["targetInfos"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["type"] == "page" && eligible(text(&p["url"])))
+                    .unwrap();
+                let result = isolated_media(&mut pipe, text(&p["targetId"]), &video);
+                let _ = pipe.ask("", "Browser.close", json!({}));
+                return result;
+            }
             break;
         }
         ensure!(
@@ -384,5 +516,108 @@ fn isolated_codex_smoke() -> Result<()> {
         std::thread::sleep(Duration::from_millis(450));
     }
     std::thread::sleep(Duration::from_secs(4));
+    Ok(())
+}
+// Additional opt-in smoke check. Only the child started by isolated_codex_smoke
+// can own this anonymous pipe. Decline any page with a real editor.
+#[cfg(test)]
+fn isolated_media(pipe: &mut Pipe, target: &str, video: &str) -> Result<()> {
+    let attached = pipe.ask(
+        "",
+        "Target.attachToTarget",
+        json!({"targetId":target,"flatten":true}),
+    )?;
+    let session = text(&attached["sessionId"]);
+    let tree = pipe.ask(session, "Page.getFrameTree", json!({}))?;
+    let frame = &tree["frameTree"]["frame"];
+    ensure!(eligible(text(&frame["url"])), "unexpected page");
+    let id = pipe.ask(
+        session,
+        "Page.createIsolatedWorld",
+        json!({"frameId":frame["id"],"worldName":"SkillBox fixture"}),
+    )?["executionContextId"]
+        .as_u64()
+        .context("no context")?;
+    ensure!(pipe.eval(session,id,r#"(()=>{
+      if(!document.body||document.querySelector('.ProseMirror,[contenteditable="true"]'))return false;
+      const node=document.createElement('div');node.hidden=true;node.id="sb-empty-test";node.className="thread-scroll-layout";
+      const placeholder=document.createElement("div");placeholder.className="ProseMirror";placeholder.contentEditable="true";
+      node.append(placeholder);document.body.append(node);return true;
+    })()"#)?==true,"test requires an empty signed-out window");
+    let library = engine::catalog(true)?;
+    let rows = library["rows"].as_array().context("no library")?;
+    let stock = rows
+        .iter()
+        .find(|r| r["group"] == "内置" && r["label"] == "Deep Space")
+        .context("missing scene")?;
+    let clip = rows
+        .iter()
+        .find(|r| r["kind"] == "视频" && r["label"] == video)
+        .context("missing test video")?;
+    let runtime = capture::Runtime::new()?;
+    for row in [clip, stock, clip] {
+        println!("Testing {}", text(&row["kind"]));
+        let key = text(&row["key"]);
+        let bg = background(
+            json!({"key":key,"opacity":45,"blur":2,"motion":true,"code":70,"glass":75,"chat":15}),
+            engine::immersive_asset(key)?,
+        )?;
+        let ctx =
+            connect(pipe, session, &bg, SESSION.load(Ordering::SeqCst))?.context("no fixture")?;
+        if row["kind"] == "场景" {
+            let mut cap = capture::Stream::open(&runtime, key, || true)?;
+            let mut decoded = 0;
+            for _ in 0..50 {
+                std::thread::sleep(Duration::from_millis(140));
+                if let Some(bytes) = cap.next()? {
+                    if pipe.eval(
+                        session,
+                        ctx,
+                        &format!("globalThis.sbWall.frame('{}')", STANDARD.encode(bytes)),
+                    )? == true
+                    {
+                        std::thread::sleep(Duration::from_millis(125));
+                        if pipe.eval(
+                            session,
+                            ctx,
+                            "document.querySelector('#skillbox-scene-v21')?.width>500",
+                        )? == true
+                        {
+                            decoded += 1
+                        }
+                    }
+                }
+                if decoded >= 3 {
+                    break;
+                }
+            }
+            println!("Frames painted in disposable app window: {decoded}");
+            ensure!(decoded >= 3, "no decoded frames");
+        } else {
+            let mut loaded = false;
+            for _ in 0..25 {
+                std::thread::sleep(Duration::from_millis(180));
+                loaded = pipe.eval(
+                    session,
+                    ctx,
+                    "document.querySelector('#skillbox-scene-v21')?.videoWidth>0",
+                )? == true;
+                if loaded {
+                    break;
+                }
+            }
+            println!("Video decoded in disposable app window: {loaded}");
+            ensure!(loaded, "video unavailable");
+        }
+        ensure!(
+            pipe.eval(session, ctx, "globalThis.sbWall.remove()")? == true,
+            "cleanup"
+        );
+    }
+    pipe.eval(
+        session,
+        id,
+        "document.getElementById('sb-empty-test')?.remove()",
+    )?;
     Ok(())
 }

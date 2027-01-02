@@ -19,7 +19,7 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo test --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --locked
 ```
 
-Most tests use temporary folders and a fake desktop bridge. Five diagnostic tests are ignored in the standard suite. The GitHub probe downloads a public example to a temporary folder. The inventory diagnostic reads local skills and logs, storing its cache in a temporary database. The conversation diagnostic enumerates eligible Codex windows and compares two fresh snapshots of the window, document and composer identities. It does not focus the conversation, read draft contents or press keys. Two additional manual tests launch a dedicated Wallpaper Engine scene or probe a separate Codex instance through a pipe. Only run them in a prepared test environment after reviewing the ignored test and its cleanup steps.
+Most tests use temporary folders and a fake desktop bridge. Six diagnostic tests are ignored in the standard suite. The GitHub probe downloads a public example to a temporary folder. The inventory diagnostic reads local skills and logs, storing its cache in a temporary database. The conversation diagnostic enumerates eligible Codex windows and compares two fresh snapshots of the window, document and composer identities. It does not focus the conversation, read draft contents or press keys. Three additional manual tests exercise a dedicated Wallpaper Engine window, animated JPEG capture and a disposable signed Codex instance over a pipe. The latter can use SKILLBOX_ISOLATED_VIDEO to name a local test video and alternate it with an installed stock scene in a synthetic empty editor fixture. Use an isolated home, app data and fresh profile. The test requests Browser.close. Verify the test instance has stopped before discarding its profile. Only run them in a prepared test environment after reviewing the ignored test and its cleanup steps.
 
 ```powershell
 cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol github_probe -- --ignored
@@ -43,8 +43,8 @@ With the default Cargo target directory, the executable and installer are under 
 5. Verify the archives and compute SHA-256 checksums for the setup executable, portable ZIP, source ZIP and offline HTML. Download the published assets again and compare their digests.
 
 ```powershell
-git archive --format=zip --prefix=SkillBox-2.1.0/ --output=SkillBox-2.1.0-Source.zip v2.1.0
-Get-FileHash -Algorithm SHA256 -LiteralPath .\SkillBox-2.1.0-Setup.exe
+git archive --format=zip --prefix=SkillBox-2.2.0/ --output=SkillBox-2.2.0-Source.zip v2.2.0
+Get-FileHash -Algorithm SHA256 -LiteralPath .\SkillBox-2.2.0-Setup.exe
 ```
 
 See [the Windows workflow](../.github/workflows/windows.yml) for the checks run on changes to main. Publishing a release is separate from the build job.

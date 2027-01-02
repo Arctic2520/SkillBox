@@ -1,6 +1,6 @@
 # 从点击到草稿
 
-SkillBox 2.1 支持 Windows 桌面版 Codex、Antigravity 和 DeepSeek Harness。它只负责把你选择的技能写入草稿。模型是否执行、如何执行，要等你确认发送后才知道。
+SkillBox 2.2 支持 Windows 桌面版 Codex、Antigravity 和 DeepSeek Harness。它只负责把你选择的技能写入草稿。模型是否执行、如何执行，要等你确认发送后才知道。
 
 ## 哪个窗口会收到指令
 

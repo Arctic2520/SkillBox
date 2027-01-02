@@ -1,7 +1,7 @@
 import {useState,useEffect,useRef} from "react";
 import {getCurrentWebviewWindow} from "@tauri-apps/api/webviewWindow";
 import {invoke} from "@tauri-apps/api/core";
-import {Check,Plus,RefreshCw,Monitor,Sunset,RotateCcw,Power,Play,Pause,CloudMoon,ShieldCheck,Palette} from "lucide-react";
+import {Star,ExternalLink,Check,Plus,RefreshCw,Monitor,Sunset,RotateCcw,Power,Play,Pause,CloudMoon,ShieldCheck,Palette} from "lucide-react";
 import {rpc} from "./destinations";
 import tidal from "../integrations/themes/tidal.svg?raw";
 import dawn from "../integrations/themes/dawn.svg?raw";
@@ -112,7 +112,7 @@ export function Decoration(){
   {scene?.key&&!scene.key.startsWith("we-")&&<Layer scene={{...scene,opacity:scene.opacity*.25}} playing={view.visible}/>}
  </div>
 }
-type Project={key:string;label:string;kind:string;group:string;preview:boolean}
+type Project={rev?:string;size?:number;key:string;label:string;kind:string;group:string;preview:boolean}
 function EnginePreview({row}:{row:Project}){
  const [url,U]=useState("");
  useEffect(()=>{
@@ -123,7 +123,7 @@ function EnginePreview({row}:{row:Project}){
      href=URL.createObjectURL(new Blob([bytes]));U(href)
    }).catch(()=>{});
    return ()=>{gone=true;if(href)URL.revokeObjectURL(href)}
- },[row.key,row.preview])
+ },[row.key,row.preview,row.rev])
  return url?<img alt="" src={url}/>:<CloudMoon/>
 }
 function CodexStudio({scene,apply,gallery,notify}:Props&{scene:Scene;apply:(p:Partial<Scene>)=>void;gallery:{key:string;label:string}[]}){
@@ -133,14 +133,40 @@ function CodexStudio({scene,apply,gallery,notify}:Props&{scene:Scene;apply:(p:Pa
  const immersion=mode==="immersive";
  const stock=gallery.find(g=>g.key===scene.key);
  const row=assets.find(v=>v.key===selection);
- const rows=assets.filter(x=>(x.label+" "+x.group+" "+x.kind).toLowerCase().includes(query.trim().toLowerCase()));
- async function load(refresh=false,prefer=""){
-  L(true);E("");try{
-   const lib=await rpc("cx_library",{refresh});A(lib.rows);
-   P(lib.rows.find((v:Project)=>v.key===(prefer||selection))?.key||lib.rows[0]?.key||"");
-   if(!lib.rows.length)E("未找到可用的视频或场景。请先在引擎里下载素材。")
-  }catch(e){E(String(e))}finally{L(false)}
+ const [favorites,setFavorites]=useState<string[]>(()=>{
+   try{const keys=JSON.parse(localStorage.getItem("cx-favorites")||"[]");return Array.isArray(keys)?keys:[]}catch{return []}
+ });
+ const [only,filterFav]=useState(false),[minutes,rotate]=useState(0),[syncError,warn]=useState(""),[synced,time]=useState("");
+ const [tuning,tune]=useState({fps:12,power:true,glass:80,code:84,chat:20});
+ const pending=useRef(false);
+ const favorite=favorites.includes(selection);
+ const queue=assets.filter(v=>favorites.includes(v.key)&&v.key!==selection).map(v=>v.key).slice(0,48);
+ const stream=engine&&(row?.kind==="场景"||(row?.size||0)>128*1024*1024);
+ const canBlur=!engine||immersion;
+ function toggle(){
+   const list=favorite?favorites.filter(x=>x!==selection):[...favorites,selection];
+   setFavorites(list);try{localStorage.setItem("cx-favorites",JSON.stringify(list))}catch{notify("收藏仅本次有效")}
  }
+ const rows=assets.filter(x=>(!only||favorites.includes(x.key))&&(x.label+" "+x.group+" "+x.kind).toLowerCase().includes(query.trim().toLowerCase()));
+ async function load(refresh=false,prefer="",silent=false){
+  if(pending.current)return;
+  pending.current=true;
+  if(!silent){L(true);E("")}
+  try{
+   const lib=await rpc("cx_library",{refresh,sync:!refresh});
+   A(old=>JSON.stringify(old)===JSON.stringify(lib.rows)?old:lib.rows);
+   P(old=>lib.rows.some((v:Project)=>v.key===(prefer||old))?(prefer||old):(!old&&!silent?lib.rows[0]?.key||"":""));
+   warn(lib.rows.length?"":"没有兼容项目。请在创意工坊订阅并等待下载完成。");
+   time(new Date().toLocaleTimeString("zh-CN",{hour12:false}));
+  }catch(e){warn(String(e))}finally{pending.current=false;L(false)}
+ }
+ useEffect(()=>{
+   if(!engine)return;
+   const sync=()=>{if(!document.hidden)void load(false,"",true)};
+   const timer=setInterval(sync,6500);
+   window.addEventListener("focus",sync);document.addEventListener("visibilitychange",sync);
+   return ()=>{clearInterval(timer);window.removeEventListener("focus",sync);document.removeEventListener("visibilitychange",sync)}
+ },[engine]);
  useEffect(()=>{
   let gone=false;
   async function sync(initial=false){
@@ -148,7 +174,8 @@ function CodexStudio({scene,apply,gallery,notify}:Props&{scene:Scene;apply:(p:Pa
      const d=await rpc("cx_info");if(!d||gone)return; S(d);
      if(initial&&d.scene?.key){
       if(d.scene.mode==="immersive")M("immersive");
-      if(d.scene.key.startsWith("we-")){W(true);load(false,d.scene.key);apply({opacity:d.scene.opacity})}
+      if(d.scene.fps)tune({fps:d.scene.fps,glass:d.scene.glass,code:d.scene.code,chat:d.scene.chat,power:d.scene.power});
+      if(d.scene.key.startsWith("we-")){W(true);load(false,d.scene.key);rotate(d.scene.minutes||0);apply({opacity:d.scene.opacity,blur:d.scene.blur})}
       else apply(d.scene)
      }
     }catch(e){if(!gone)E(String(e))}
@@ -158,11 +185,12 @@ function CodexStudio({scene,apply,gallery,notify}:Props&{scene:Scene;apply:(p:Pa
  },[]);
  async function submit(stop=false){
   if(busy)return;
-  if(!stop&&immersion&&!window.confirm("沉浸模式会通过匿名调试管道启动已签名的 Codex，不监听调试端口。此连接有访问已登录页面的能力。请先保存工作并从托盘完全退出 Codex。只在本次启动启用，继续吗？"))return;
-  if(!stop&&engine&&!window.confirm("使用 Wallpaper Engine 打开此项目的独立播放窗口？可能启动壁纸引擎，声音遵循引擎本身的配置。不会更换桌面壁纸或修改全局音量。"))return;
+  const confirmation=immersion?"请先保存工作并完全退出 Codex。匿名调试管道有访问已登录页面的能力，仅本次启用，不监听 TCP 端口。":"";
+  const consent=engine?(immersion?"会读取选定的本机视频。引擎场景和超过 128 MB 的视频仅采集专用播放窗口，不录制桌面。":"使用 Wallpaper Engine 打开此项目的独立播放窗口。")+(minutes?"本次轮播还包括 "+queue.length+" 款收藏。":"")+"可能启动引擎，声音遵循引擎设置。":"";
+  if(!stop&&(immersion||engine)&&!window.confirm(confirmation+consent+"继续吗？"))return;
   B(true);E("");
   try{
-    const d=await rpc(stop?"cx_stop":"cx_"+mode,{value:engine?{...scene,key:selection,blur:0,motion:true}:scene,consent:!stop&&immersion});
+    const d=await rpc(stop?"cx_stop":"cx_"+mode,{value:{...scene,...tuning,...(engine?{key:selection,blur:canBlur?scene.blur:0,motion:true,playlist:queue,minutes}:{minutes:0})},consent:!stop&&immersion});
     S(d);notify(d.message||"已更新 Codex 背景")
   }catch(e){E(String(e))}finally{B(false)}
  }
@@ -172,35 +200,52 @@ function CodexStudio({scene,apply,gallery,notify}:Props&{scene:Scene;apply:(p:Pa
  return <div className="cx-info cx-workspace">
   <div className="cx-modebar">
    <button disabled={busy} aria-pressed={!immersion} onClick={()=>{M("standard");E("")}}><Monitor/><span><b>标准模式</b><small>原窗口跟随 · 无调试权限</small></span>{!immersion&&<Check/>}</button>
-   <button disabled={busy} aria-pressed={immersion} onClick={()=>{M("immersive");W(false);E("")}}><Palette/><span><b>沉浸模式 · 实验</b><small>页面内分层 · 需单独启动</small></span>{immersion&&<Check/>}</button>
+   <button disabled={busy} aria-pressed={immersion} onClick={()=>{M("immersive");E("")}}><Palette/><span><b>沉浸模式 · 实验</b><small>页面内分层 · 需单独启动</small></span>{immersion&&<Check/>}</button>
   </div>
   <div className="studio-grid">
    <section className="wall-preview cx-preview">
     {engine?(row&&<EnginePreview row={row}/>):<Layer scene={scene} preview/>}
-    <div className="preview-meta"><span><Monitor/> {engine?"引擎封面":"Codex · 效果示意"}</span>{!engine&&<button title={scene.motion?"暂停动画":"播放动画"} onClick={()=>apply({motion:!scene.motion})}>{scene.motion?<Pause/>:<Play/>}</button>}</div>
+    <div className="preview-meta"><span><Monitor/> {engine?(immersion?(stream?"场景传输 · 封面":"视频直读 · 封面"):"引擎封面"):"Codex · 效果示意"}</span>{!engine&&<button title={scene.motion?"暂停动画":"播放动画"} onClick={()=>apply({motion:!scene.motion})}>{scene.motion?<Pause/>:<Play/>}</button>}</div>
     <div className="cx-mock"><small>{immersion?"沉浸模式":"标准模式"}</small><strong>{name}</strong><div><Plus/>今天想完成什么？<span>↑</span></div></div>
    </section>
    <div className="box adjust"><h3><Palette/>画面调节</h3>
     <label>背景强度<b>{scene.opacity}%</b><input aria-label="背景强度" type="range" min={5} max={95} value={scene.opacity} onChange={e=>apply({opacity:Number(e.target.value)})}/></label>
-    <label>高斯模糊<b>{engine?"由引擎控制":scene.blur+" px"}</b><input aria-label="高斯模糊" type="range" min={0} max={24} disabled={engine} value={engine?0:scene.blur} onChange={e=>apply({blur:Number(e.target.value)})}/></label>
-    <div className="grow"/><button className="primary" disabled={busy||!selected||(immersion&&info.live)} onClick={()=>submit()}><Check/>{busy?"处理中…":immersion?"分层启动 Codex":engine?"应用引擎壁纸":"应用到 Codex"}</button>
+    <label>高斯模糊<b>{!canBlur?"由引擎控制":scene.blur+" px"}</b><input aria-label="高斯模糊" type="range" min={0} max={24} disabled={!canBlur} value={!canBlur?0:scene.blur} onChange={e=>apply({blur:Number(e.target.value)})}/></label>
+    <div className="grow"/><button className="primary" disabled={busy||!selected||(engine&&minutes>0&&!queue.length)||(immersion&&info.live)} onClick={()=>submit()}><Check/>{busy?"处理中…":immersion?"分层启动 Codex":engine?"应用引擎壁纸":"应用到 Codex"}</button>
     <button className="plain" disabled={busy||(!isRunning&&!info.scene?.key)} onClick={()=>submit(true)}><RotateCcw/>{info.live?"断开并移除背景":"恢复官方外观"}</button>
    </div>
   </div>
   <div className={"cx-status"+(error?" failed":"")} role="status"><span className={isRunning?"online":""}/>{error||info.message||"尚未应用 · 保留官方外观"}</div>
+  {immersion&&<details className="we-advanced">
+    <summary>磨砂与性能 <span>{engine?(stream?"场景传输 · "+tuning.fps+" FPS":"视频直读"):"本地媒体"}{tuning.power?" · 低电量暂停":""}</span></summary>
+    <div>{(["glass","code","chat"] as const).map((k,i)=><label key={k}>{["输入框","代码块","消息气泡"][i]}底色 {tuning[k]}%<input type="range" min={0} max={100} value={tuning[k]} onChange={e=>tune({...tuning,[k]:+e.target.value})}/></label>)}
+    <label>场景帧率<select value={tuning.fps} onChange={e=>tune({...tuning,fps:+e.target.value})}>{[6,12,18,24].map(f=><option key={f} value={f}>{f} FPS</option>)}</select></label>
+    <label><input type="checkbox" checked={tuning.power} onChange={e=>tune({...tuning,power:e.target.checked})}/>低电量暂停</label></div>
+    <p>底色取决于当前页面结构。帧率上限仅用于引擎窗口传输。启动后若要调整，请断开并重新启动。</p>
+  </details>}
   <div className="line cx-sources"><button aria-pressed={!engine} onClick={()=>{W(false);E("")}}>本地场景</button>
-   {!immersion&&<button aria-pressed={engine} onClick={()=>{W(true);if(!assets.length)load()}}>Wallpaper Engine{assets.length?" · "+assets.length:""}</button>}
+   {<button aria-pressed={engine} onClick={()=>{W(true);load()}}>Wallpaper Engine{assets.length?" · "+assets.length:""}</button>}
    <div className="grow"/>
    {engine&&<><input placeholder="搜索名称、来源或类型" aria-label="搜索引擎壁纸" value={query} onChange={e=>{Q(e.target.value);N(12)}}/><button title="重新扫描素材" disabled={loading} onClick={()=>load(true)}><RefreshCw/></button></>}
   </div>
+  {engine&&<div className="we-bar">
+    <button className="we-save" disabled={!row} onClick={toggle} aria-pressed={favorite}><Star fill={favorite?"currentColor":"none"}/>{favorite?"已收藏":"收藏这款"}</button>
+    <button aria-pressed={only} onClick={()=>{filterFav(!only);N(12)}}>只看收藏</button>
+    <label>轮播<select aria-label="收藏轮播" value={minutes} onChange={e=>rotate(+e.target.value)}><option value={0}>关闭</option>{[5,15,30,60].map(v=><option value={v} key={v}>{v} 分钟</option>)}</select></label>
+    <div className="grow"/>
+    <span className="we-sync" title="本页每隔约 6 秒检查 Steam 本地下载，返回窗口时立即检查">{synced?"已同步 "+synced:"正在同步"}</span>
+    <button className="we-store" onClick={()=>rpc("cx_workshop").catch(e=>E(String(e)))}>创意工坊<ExternalLink/></button>
+   </div>}
+  {engine&&syncError&&<div className="we-help">{syncError}</div>}
+  {engine&&minutes>0&&<div className="we-help">{queue.length?"从当前背景开始，每 "+minutes+" 分钟切换到下一款已收藏的壁纸。本次列表共 "+(1+queue.length)+" 款，重新应用后更新。":"再收藏一款可用的引擎壁纸，或关闭轮播。"}</div>}
   {engine&&loading?<p>正在检查引擎签名和本机素材…</p>:<div className="scene-grid">
-    {engine?rows.slice(0,limit).map(v=><button key={v.key} className="scene-tile" aria-pressed={selection===v.key} onClick={()=>P(v.key)}><div><EnginePreview row={v}/>{selection===v.key&&<Check/>}</div><span title={v.label}>{v.label}</span><small>{info.scene?.key===v.key?"使用中":v.group+" · "+v.kind}</small></button>):
+    {engine?rows.slice(0,limit).map(v=><button key={v.key} className="scene-tile" aria-pressed={selection===v.key} onClick={()=>P(v.key)}><div><EnginePreview row={v}/>{favorites.includes(v.key)&&<i className="we-star">★</i>}{selection===v.key&&<Check/>}</div><span title={v.label}>{v.label}</span><small>{info.scene?.key===v.key?"使用中":v.group+" · "+v.kind}</small></button>):
     gallery.map((v,i)=><button key={v.key} className="scene-tile" aria-pressed={scene.key===v.key} onClick={()=>apply({key:v.key})}><div>{i<3?<img alt="" src={preset(v.key,false)}/>:<CloudMoon/>}{scene.key===v.key&&<Check/>}</div><span>{v.label}</span><small>{info.scene?.key===v.key?"已选用":i<3?"动态场景":"本地文件"}</small></button>)}
    </div>}
   {engine&&rows.length>limit&&<button className="btn" onClick={()=>N(n=>n+12)}>显示更多</button>}
-  {engine&&!loading&&!rows.length&&!error&&<p>没有找到匹配的本地项目。</p>}
+  {engine&&!loading&&!rows.length&&!error&&!syncError&&<p>没有找到匹配的本地项目。</p>}
   <div className="box scene-guide"><ShieldCheck/><div><b>{immersion?"仅本次授权，不监听网络调试端口":engine?"使用引擎的独立播放窗口":"跟随前台 Codex，避开输入区"}</b>
-    <p>{immersion?"匿名调试管道具备访问页面的权限。先保存工作并从托盘退出 Codex，再点分层启动。支持内置场景与本机素材，不会随登录自动开启。客户端更新可能影响分层。":engine?"支持 Steam 版已安装的场景和视频。自动跳过网页和程序项目。登录后可重新启动引擎。恢复官方外观时仅关闭本工具的播放窗口。":"通过低强度透明层显示，文字区域自动减淡。切换应用即隐藏，登录可恢复。无需重启 Codex。效果以本机为准。"}</p>
+    <p>{immersion?"匿名调试管道具备访问页面的权限。先保存工作并从托盘退出 Codex，再点分层启动。引擎视频优先直读，场景与超过 128 MB 的视频使用独立窗口传输。切走时暂停传输。仅本次启动，客户端更新可能影响分层。":engine?"支持 Steam 版已安装的场景和视频。自动跳过网页和程序项目。登录后可重新启动引擎。恢复官方外观时仅关闭本工具的播放窗口。":"通过低强度透明层显示，文字区域自动减淡。切换应用即隐藏，登录可恢复。无需重启 Codex。效果以本机为准。"}</p>
   </div></div>
  </div>
 }

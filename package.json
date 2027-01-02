@@ -1,6 +1,6 @@
 {
   "name": "skillbox",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Windows desktop manager for local agent skills",
   "scripts": {
     "test": "tsc --noEmit && node --test tests/unit.test.mjs",

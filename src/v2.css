@@ -123,3 +123,26 @@ body:has(.cx-wall)::before,body:has(.cx-wall)::after{display:none!important}
 .cx-sources input{min-width:80px;width:min(205px,18vw);border:1px solid var(--line);border-radius:12px;padding:8px 11px;background:var(--card);color:var(--text);font-size:12px}
 .cx-sources svg{width:16px;height:16px}.cx-workspace .scene-tile{min-width:0;grid-template-columns:minmax(0,1fr) auto}
 .cx-workspace .scene-tile small{white-space:nowrap}
+.we-bar,.we-bar button,.we-bar label,.we-advanced summary,.we-advanced>div{display:flex;align-items:center;gap:7px}
+.we-bar,.we-advanced{flex-wrap:wrap;margin:0 0 14px;padding:8px 10px;border-radius:16px;background:var(--card);border:1px solid var(--border);color:var(--sub);font-size:12px}
+.we-advanced{padding:12px 15px}
+.we-advanced summary{cursor:pointer;color:var(--text);font-weight:600}
+.we-advanced summary:before{content:'›';font-size:18px;line-height:14px;color:var(--accent)}
+.we-advanced[open] summary:before{transform:rotate(90deg)}
+.we-advanced summary span{margin-left:auto;font-weight:400;font-size:12px;color:var(--sub)}
+.we-advanced>div{padding:16px 0 5px;flex-wrap:wrap;gap:16px}
+.we-advanced input[type=range]{width:114px;display:block;margin:8px 0 0}
+.we-advanced input{accent-color:var(--accent);vertical-align:middle}
+.we-bar button,.we-bar select,.we-advanced select{cursor:pointer;font-size:12px;border-radius:9px;padding:6px 9px;white-space:nowrap;color:var(--text)}
+.we-bar select,.we-advanced select{background:var(--card);border:1px solid var(--border);width:auto;margin-left:5px}
+.we-bar svg{width:15px;height:15px}
+.we-bar button:hover,.we-bar button[aria-pressed=true],.we-bar button.we-store{color:var(--accent);background:var(--tint)}
+.we-bar button:disabled{opacity:.5}
+.we-star{position:absolute;top:5px;left:6px;background:#18192c99;color:#ffe2a1;padding:2px 4px;border-radius:7px;font-size:11px}
+.we-sync{font-variant-numeric:tabular-nums;white-space:nowrap}
+.we-help{color:var(--sub);font-size:12px;margin:0 0 13px}
+.cx-sources{flex-wrap:wrap}
+.cx-modebar button{transition:background .18s ease,border-color .18s ease}
+.cx-workspace .scene-tile:hover{transform:translateY(-2px)}
+.cx-workspace .scene-tile{transition:transform .18s ease}
+@media(prefers-reduced-motion:reduce){.cx-workspace .scene-tile:hover{transform:none}}

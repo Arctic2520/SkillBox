@@ -86,7 +86,7 @@ fn atomic(path: &Path, data: &[u8]) -> Result<()> {
 fn write_json(path: &Path, v: &Value) -> Result<()> {
     atomic(path, &serde_json::to_vec_pretty(v)?)
 }
-fn detect(data: &[u8]) -> Result<&'static str> {
+pub fn detect(data: &[u8]) -> Result<&'static str> {
     ensure!(
         data.len() >= 16 && data.len() as u64 <= LIMIT,
         "文件为空或超过 128 MB"

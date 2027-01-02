@@ -28,6 +28,8 @@ pub struct Project {
     kind: String,
     dir: PathBuf,
     preview: Option<PathBuf>,
+    video: Option<PathBuf>,
+    revision: u64,
 }
 #[derive(Clone, Default)]
 struct Library {
@@ -89,6 +91,23 @@ fn project(dir: PathBuf, group: &str) -> Option<Project> {
         label,
         group: group.into(),
         kind: genre.into(),
+        revision: [Some(&manifest), preview.as_ref(), local(&dir, f).as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p.metadata().ok())
+            .fold(0u64, |s, m| {
+                s.wrapping_mul(31)
+                    ^ m.len()
+                    ^ m.modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map_or(0, |v| v.as_millis() as u64)
+            }),
+        video: if genre == "视频" {
+            local(&dir, f)
+        } else {
+            None
+        },
         dir,
         preview,
     })
@@ -102,6 +121,9 @@ exit 2"#,
     )?;
     let exe = PathBuf::from(location);
     ensure!(exe.is_absolute() && exe.is_file(), "未找到壁纸引擎");
+    scan_folders(exe)
+}
+fn scan_folders(exe: PathBuf) -> Result<Library> {
     let root = exe.parent().context("引擎路径无效")?;
     let steam = root
         .parent()
@@ -138,12 +160,19 @@ exit 2"#,
     })
 }
 pub fn catalog(force: bool) -> Result<Value> {
+    library(force, false)
+}
+pub fn library(force: bool, sync: bool) -> Result<Value> {
     let mut cache = CATALOG.lock().unwrap();
     if force || cache.is_none() {
         *cache = Some(scan_engine().context("请安装 Steam 版 Wallpaper Engine，并确认发布者签名")?)
+    } else if sync {
+        if let Some(checked) = cache.as_ref() {
+            *cache = Some(scan_folders(checked.exe.clone())?)
+        }
     }
     let lib = cache.as_ref().unwrap();
-    let rows:Vec<_>=lib.items.iter().map(|p|json!({"key":p.key,"label":p.label,"group":p.group,"kind":p.kind,"preview":p.preview.is_some()})).collect();
+    let rows:Vec<_>=lib.items.iter().map(|p|json!({"key":p.key,"label":p.label,"group":p.group,"kind":p.kind,"preview":p.preview.is_some(),"rev":p.revision.to_string(),"size":p.video.as_ref().and_then(|v|v.metadata().ok()).map(|m|m.len())})).collect();
     Ok(json!({"rows":rows,"skipped":lib.skipped}))
 }
 fn find(key: &str) -> Result<(PathBuf, Project)> {
@@ -155,6 +184,26 @@ fn find(key: &str) -> Result<(PathBuf, Project)> {
         .find(|p| p.key == key)
         .context("项目已移除")?;
     Ok((lib.exe.clone(), row.clone()))
+}
+pub fn immersive_asset(key: &str) -> Result<(Vec<u8>, String)> {
+    catalog(true)?;
+    let (_, row) = find(key)?;
+    let item = project(row.dir.clone(), &row.group).context("素材已移除，请重新选择")?;
+    if let Some(path) = item.video {
+        use std::io::Read;
+        const CAP: u64 = 128 * 1024 * 1024;
+        let file = fs::File::open(path)?;
+        if file.metadata()?.len() > CAP {
+            return Ok((vec![], "engine-scene".into()));
+        }
+        let mut data = Vec::new();
+        file.take(CAP + 1).read_to_end(&mut data)?;
+        let ext = studio::detect(&data)?;
+        ensure!(matches!(ext, "mp4" | "webm"), "不是受支持的视频");
+        return Ok((data, ext.to_string()));
+    }
+    ensure!(item.kind == "场景", "素材类型不受支持");
+    Ok((vec![], "engine-scene".into()))
 }
 pub fn preview(key: &str) -> Result<Vec<u8>> {
     let (_, p) = find(key)?;
@@ -173,6 +222,28 @@ pub fn preview(key: &str) -> Result<Vec<u8>> {
     );
     Ok(b)
 }
+// Tauri can terminate worker threads before Drop runs. Close only our named players.
+static PLAYERS: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+static QUITTING: AtomicBool = AtomicBool::new(false);
+fn close_named(exe: &Path, name: &str) {
+    if let Ok(mut child) = Command::new(exe)
+        .current_dir(exe.parent().unwrap())
+        .args(["-control", "closeWallpaper", "-location", name])
+        .creation_flags(0x08000000)
+        .spawn()
+    {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+pub fn on_exit() {
+    QUITTING.store(true, Ordering::SeqCst);
+    let remaining = std::mem::take(&mut *PLAYERS.lock().unwrap());
+    for (exe, name) in remaining {
+        close_named(&exe, &name)
+    }
+}
 pub struct Player {
     exe: PathBuf,
     name: String,
@@ -188,6 +259,8 @@ impl Player {
             "素材已失效，请重新扫描"
         );
         let name = format!("SkillBoxScene-{}-{}", std::process::id(), now());
+        let mut players = PLAYERS.lock().unwrap();
+        ensure!(!QUITTING.load(Ordering::SeqCst), "正在退出");
         let mut child = Command::new(&exe)
             .current_dir(exe.parent().unwrap())
             .args(["-control", "openWallpaper", "-file"])
@@ -210,6 +283,7 @@ impl Player {
         std::thread::spawn(move || {
             let _ = child.wait();
         });
+        players.push((exe.clone(), name.clone()));
         Ok(Self {
             exe,
             name,
@@ -276,15 +350,10 @@ impl Drop for Player {
                 ShowWindowAsync(self.hwnd as HWND, SW_HIDE);
             }
         }
-        if let Ok(mut child) = Command::new(&self.exe)
-            .current_dir(self.exe.parent().unwrap())
-            .args(["-control", "closeWallpaper", "-location", &self.name])
-            .creation_flags(0x08000000)
-            .spawn()
-        {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
+        let mut players = PLAYERS.lock().unwrap();
+        if let Some(i) = players.iter().position(|(_, name)| name == &self.name) {
+            players.swap_remove(i);
+            close_named(&self.exe, &self.name);
         }
     }
 }
@@ -329,4 +398,28 @@ fn stock_scene_smoke() -> Result<()> {
         std::thread::sleep(Duration::from_millis(310));
     }
     bail!("no named window")
+}
+#[test]
+fn workshop_download_sync_and_removal() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let exe = tmp.path().join("common/wallpaper_engine/wallpaper64.exe");
+    let folder = tmp.path().join("workshop/content/431960/42");
+    fs::create_dir_all(&folder)?;
+    fs::write(
+        folder.join("project.json"),
+        json!({"type":"video","file":"sample.mp4","title":"fixture"}).to_string(),
+    )?;
+    assert!(scan_folders(exe.clone())?.items.is_empty());
+    let file = folder.join("sample.mp4");
+    fs::write(&file, b"testftypisom00000000")?;
+    let first = scan_folders(exe.clone())?.items.remove(0);
+    assert_eq!(first.video.as_ref(), Some(&file));
+    assert_eq!(first.group, "创意工坊");
+    fs::write(&file, b"testftypisom000000000000000")?;
+    let second = scan_folders(exe.clone())?.items.remove(0);
+    assert_eq!(first.key, second.key);
+    assert_ne!(first.revision, second.revision);
+    fs::remove_file(file)?;
+    assert!(scan_folders(exe)?.items.is_empty());
+    Ok(())
 }

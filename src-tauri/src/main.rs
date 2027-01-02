@@ -20,6 +20,7 @@ use windows_sys::Win32::UI::{
     WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow},
 };
 mod bundles;
+mod capture;
 mod conversation;
 mod engine;
 mod files;
@@ -511,7 +512,8 @@ fn main() {
         .run(|_, e| {
             if matches!(e, tauri::RunEvent::ExitRequested { .. }) {
                 DOCKED.store(false, Ordering::SeqCst);
-                wall::shutdown()
+                wall::shutdown();
+                engine::on_exit();
             }
         });
 }

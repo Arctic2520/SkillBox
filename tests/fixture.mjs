@@ -195,11 +195,31 @@ export function demo() {
       currentWebview: { label: location.search ? "quick" : "main" },
     },
     transformCallback: () => 1,
-    invoke: async (cmd, { op, a } = {}) => {
+    invoke: async (cmd, { op, a, key } = {}) => {
+      // All catalog art in the demo is drawn locally from fictional data.
+      if(cmd==="media" && key?.startsWith("we-")){
+        const canvas=document.createElement("canvas");
+        canvas.width=960;canvas.height=540;
+        const c=canvas.getContext("2d");
+        const [sky,sea,moon]=key==="we-1"?["#773968","#ffaf89","#ffe1a5"]:key==="we-2"?["#161840","#526beb","#96eaff"]:["#11264d","#26a5a8","#aafee3"];
+        const bg=c.createLinearGradient(0,0,0,540);
+        bg.addColorStop(0,sky);bg.addColorStop(.68,sea);bg.addColorStop(1,sky);
+        c.fillStyle=bg;c.fillRect(0,0,960,540);
+        c.fillStyle=moon;
+        for(let i=0;i<90;i++)c.fillRect((i*137)%960,Math.abs(Math.sin(i*32))*250,i%3+1,1.5);
+        c.beginPath();c.arc(650,166,74,0,Math.PI*2);c.fill();
+        for(let i=0;i<6;i++){
+          c.beginPath();c.moveTo(0,540);
+          for(let x=0;x<=960;x+=3)c.lineTo(x,257+i*36+42*Math.sin(x/113+i*.58)+15*Math.sin(x/52+i*.75));
+          c.lineTo(960,540);c.fillStyle="rgba(13,21,66,.37)";c.fill();
+        }
+        return (await new Promise(resolve=>canvas.toBlob(resolve))).arrayBuffer();
+      }
       if (cmd !== "rpc") return 0;
       calls.push({ op, ...a });
       if (op === "cx_info") return cx;
-      if (op === "cx_library") return {rows:[{group:"内置",kind:"场景",label:"晨间示例",key:"we-1",preview:false},{group:"创意工坊",kind:"视频",label:"星海示例",key:"we-2",preview:false}]};
+      if(op==="cx_workshop") throw "离线预览不会打开创意工坊";
+      if (op === "cx_library") return {rows:[...(window.extraWallpapers||[]),{group:"内置",kind:"场景",label:"晨间示例",key:"we-1",preview:true},{group:"创意工坊",kind:"视频",label:"星海示例",key:"we-2",preview:true}]};
       if (["cx_stop","cx_standard","cx_immersive"].includes(op)){
          cx=op==="cx_stop"?{message:"已恢复官方外观"}:{enabled:op==="cx_standard",live:op==="cx_immersive",scene:a.value,message:"离线演示 · 不会控制本机客户端"};
          return cx;

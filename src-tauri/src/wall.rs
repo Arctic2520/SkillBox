@@ -14,6 +14,12 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 static CHANGE: Mutex<()> = Mutex::new(());
 
+pub fn rotated(v: &Value) {
+    let mut s = SCENE.lock().unwrap();
+    if s["mode"] == "immersive" && immersion::running() {
+        *s = v.clone()
+    }
+}
 pub fn current() -> Value {
     SCENE.lock().unwrap().clone()
 }
@@ -299,19 +305,116 @@ fn standard(app: &AppHandle, base: &Path, v: &Value) -> Result<()> {
     follow::wake_watcher();
     Ok(())
 }
+fn settings(v: &Value) -> Result<Value> {
+    let mut scene = studio::config(v)?;
+    for (key, default) in [("glass", 80), ("chat", 20), ("code", 84)] {
+        scene[key] = json!(v[key].as_u64().unwrap_or(default).min(100))
+    }
+    scene["fps"] = json!(v["fps"].as_u64().unwrap_or(12).clamp(5, 24));
+    scene["power"] = json!(v["power"] != false);
+    let interval = v["minutes"].as_u64().unwrap_or(0);
+    if matches!(interval, 5 | 15 | 30 | 60) && text(&scene["key"]).starts_with("we-") {
+        let mut list = vec![text(&scene["key"]).to_string()];
+        for key in v["playlist"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(48)
+            .map(text)
+        {
+            if key.starts_with("we-")
+                && key.len() == 67
+                && key[3..].bytes().all(|b| b.is_ascii_hexdigit())
+                && !list.iter().any(|s| s == key)
+            {
+                list.push(key.into())
+            }
+        }
+        ensure!(list.len() > 1, "请再收藏一款引擎壁纸或关闭轮播");
+        scene["minutes"] = json!(interval);
+        scene["playlist"] = json!(list);
+    }
+    Ok(scene)
+}
+pub fn next_scene(scene: &Value, items: &[Value]) -> Option<Value> {
+    let list = scene["playlist"].as_array()?;
+    let i = list.iter().position(|v| v == &scene["key"])?;
+    let key = list
+        .iter()
+        .cycle()
+        .skip(i + 1)
+        .take(list.len() - 1)
+        .find(|k| items.iter().any(|it| &it["key"] == *k))?;
+    let mut new = scene.clone();
+    new["key"] = key.clone();
+    Some(new)
+}
+pub fn rotation(scene: &Value, elapsed: Duration) -> Option<Value> {
+    let min = scene["minutes"].as_u64()?;
+    if min == 0 || elapsed.as_secs() < min.checked_mul(60)? {
+        return None;
+    }
+    let lib = engine::library(false, true).ok()?;
+    next_scene(scene, lib["rows"].as_array()?)
+}
+fn rotate(app: AppHandle, base: PathBuf) {
+    let mut epoch = 0;
+    let mut since = std::time::Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_secs(12));
+        if !enabled() {
+            continue;
+        }
+        let Ok(_guard) = CHANGE.try_lock() else {
+            continue;
+        };
+        let version = EPOCH.load(Ordering::SeqCst);
+        if version != epoch {
+            epoch = version;
+            since = std::time::Instant::now()
+        }
+        if follow::identity(unsafe { GetForegroundWindow() }).and_then(follow::host)
+            != Some("Codex")
+        {
+            continue;
+        }
+        let old = current();
+        if let Some(next) = rotation(&old, since.elapsed()) {
+            since = std::time::Instant::now();
+            if standard(&app, &base, &next).is_ok() {
+                if let Ok(c) = db(&base) {
+                    let _ = put(&c, "scene:Codex", &next);
+                }
+            } else {
+                status("下一款壁纸不可用，已保留当前画面")
+            }
+        }
+    }
+}
 pub fn command(app: &AppHandle, op: &str, a: &Value) -> Result<Value> {
     if op == "cx_info" {
         return Ok(info());
     }
     if op == "cx_library" {
-        return engine::catalog(a["refresh"] == true);
+        return engine::library(a["refresh"] == true, a["sync"] == true);
+    }
+    if op == "cx_workshop" {
+        let shell = PathBuf::from(std::env::var_os("SystemRoot").context("Windows 不可用")?)
+            .join("explorer.exe");
+        let mut child = std::process::Command::new(shell)
+            .arg("https://steamcommunity.com/app/431960/workshop/")
+            .spawn()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        return Ok(Value::Null);
     }
     let _change = CHANGE
         .try_lock()
         .map_err(|_| anyhow::anyhow!("壁纸正在切换"))?;
     let base = app.path().app_local_data_dir()?;
     let c = db(&base)?;
-    let mut scene = studio::config(&a["value"])?;
+    let mut scene = settings(&a["value"])?;
     match op {
         "cx_stop" => {
             hide(app);
@@ -325,11 +428,11 @@ pub fn command(app: &AppHandle, op: &str, a: &Value) -> Result<Value> {
         "cx_immersive" => {
             ensure!(a["consent"] == true, "请先确认分层启动");
             let key = text(&scene["key"]);
-            ensure!(
-                !key.starts_with("we-"),
-                "请为沉浸模式选择本地视频或内置场景"
-            );
-            let asset = studio::read_asset(&base, key)?;
+            let asset = if key.starts_with("we-") {
+                engine::immersive_asset(key)?
+            } else {
+                studio::read_asset(&base, key)?
+            };
             ensure!(!immersion::running(), "请先断开当前连接");
             scene["mode"] = json!("immersive");
             let exe = immersion::verify()?;
@@ -357,6 +460,9 @@ pub fn start(app: &AppHandle) -> Result<()> {
     let a = app.clone();
     std::thread::spawn(move || draw(&a));
     let base = app.path().app_local_data_dir()?;
+    let rotator = app.clone();
+    let path = base.clone();
+    std::thread::spawn(move || rotate(rotator, path));
     let s = get(&db(&base)?, "scene:Codex");
     if s["mode"] == "standard" {
         let app = app.clone();
@@ -381,4 +487,23 @@ fn protect_editor() {
     editor(9, [100, 620, 500, 670]);
     assert_eq!(cutoff(9, [0, 0, 1200, 800]), 596);
     assert_eq!(cutoff(7, [0, 0, 1200, 800]), 600);
+}
+#[test]
+fn bounded_scene_controls_and_rotation() {
+    let a = format!("we-{}", hash(b"a"));
+    let b = format!("we-{}", hash(b"b"));
+    let c = format!("we-{}", hash(b"c"));
+    let conf =
+        settings(&json!({"key":a,"fps":99,"minutes":5,"playlist":[b,"bad",a,b,c],"glass":200}))
+            .unwrap();
+    assert_eq!(conf["fps"], 24);
+    assert_eq!(conf["glass"], 100);
+    assert_eq!(conf["playlist"], json!([a, b, c]));
+    assert!(rotation(&conf, Duration::from_secs(299)).is_none());
+    let available = [json!({"key":a}), json!({"key":c})];
+    let second = next_scene(&conf, &available).unwrap();
+    assert_eq!(second["key"], c);
+    assert_eq!(next_scene(&second, &available).unwrap()["key"], a);
+    assert!(next_scene(&conf, &available[..1]).is_none());
+    assert!(settings(&json!({"key":a,"minutes":5,"playlist":["../payload"]})).is_err());
 }
